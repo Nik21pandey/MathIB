@@ -2,7 +2,10 @@
 Payment Gateway Service
 Handles integration with payment providers (Stripe, PayPal, Razorpay)
 """
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
+import hashlib
+import hmac
+import json
 from django.conf import settings
 from .models import Payment, Order
 import logging
@@ -29,7 +32,7 @@ class PaymentService:
             stripe.api_key = settings.STRIPE_SECRET_KEY
 
             # Convert to cents (Stripe requires amount in smallest currency unit)
-            amount_cents = int(order.total_amount * 100)
+            amount_cents = int((order.total_amount * Decimal('100')).to_integral_value(rounding=ROUND_HALF_UP))
 
             intent = stripe.PaymentIntent.create(
                 amount=amount_cents,
@@ -72,7 +75,7 @@ class PaymentService:
             )
 
             # Razorpay requires amount in paise (smallest currency unit)
-            amount_paise = int(order.total_amount * 100)
+            amount_paise = int((order.total_amount * Decimal('100')).to_integral_value(rounding=ROUND_HALF_UP))
 
             razorpay_order = client.order.create({
                 'amount': amount_paise,
@@ -159,13 +162,29 @@ class PaymentService:
 
             # If no exception, signature is valid
             payment = client.payment.fetch(payment_id)
+            payment_status = str(payment.get('status', '')).lower()
+            fetched_order_id = payment.get('order_id')
+
+            if fetched_order_id and fetched_order_id != order_id:
+                return {
+                    'success': False,
+                    'error': 'Razorpay order ID mismatch',
+                }
+
+            if payment_status not in ('captured', 'authorized'):
+                return {
+                    'success': False,
+                    'status': payment_status,
+                    'error': f'Razorpay payment is not captured (status: {payment_status})',
+                }
 
             return {
                 'success': True,
                 'transaction_id': payment_id,
-                'amount': Decimal(payment['amount']) / 100,  # Convert from paise
-                'currency': payment['currency'],
-                'status': payment['status'],
+                'order_id': fetched_order_id or order_id,
+                'amount': Decimal(str(payment['amount'])) / Decimal('100'),  # Convert from paise
+                'currency': str(payment.get('currency', 'INR')).upper(),
+                'status': payment_status,
             }
 
         except Exception as e:
@@ -174,6 +193,51 @@ class PaymentService:
                 'success': False,
                 'error': str(e)
             }
+
+    @staticmethod
+    def process_webhook_razorpay(raw_body: bytes, sig_header: str) -> dict:
+        """
+        Verify Razorpay webhook signature using HMAC-SHA256 and parse event.
+        """
+        webhook_secret = getattr(settings, 'RAZORPAY_WEBHOOK_SECRET', '')
+        if not webhook_secret:
+            return {'success': False, 'error': 'Razorpay webhook secret not configured'}
+        if not sig_header:
+            return {'success': False, 'error': 'Missing X-Razorpay-Signature header'}
+
+        try:
+            expected_sig = hmac.new(
+                webhook_secret.encode('utf-8'),
+                raw_body,
+                hashlib.sha256,
+            ).hexdigest()
+            if not hmac.compare_digest(expected_sig, sig_header.strip()):
+                return {'success': False, 'error': 'Invalid Razorpay webhook signature'}
+
+            payload = json.loads(raw_body.decode('utf-8'))
+            event_type = payload.get('event', '')
+            payment_entity = (
+                payload.get('payload', {}).get('payment', {}).get('entity', {})
+            )
+            order_entity = (
+                payload.get('payload', {}).get('order', {}).get('entity', {})
+            )
+            razorpay_order_id = payment_entity.get('order_id') or order_entity.get('id')
+            payment_id = payment_entity.get('id')
+            amount_paise = payment_entity.get('amount')
+
+            return {
+                'success': True,
+                'event_type': event_type,
+                'razorpay_order_id': razorpay_order_id,
+                'transaction_id': payment_id,
+                'amount': (Decimal(str(amount_paise)) / Decimal('100')) if amount_paise is not None else None,
+                'currency': str(payment_entity.get('currency', 'INR')).upper() if payment_entity else 'INR',
+                'status': str(payment_entity.get('status', '')).lower(),
+            }
+        except Exception as e:
+            logger.error(f"Razorpay webhook processing failed: {str(e)}")
+            return {'success': False, 'error': str(e)}
 
     @staticmethod
     def process_webhook_stripe(payload: dict, sig_header: str) -> dict:

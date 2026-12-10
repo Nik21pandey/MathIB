@@ -5,7 +5,7 @@ import {
   XMarkIcon,
   CommandLineIcon,
 } from '@heroicons/react/24/outline';
-import { Sparkles, Terminal } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 
 interface FilterOption {
   value: string;

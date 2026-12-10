@@ -273,7 +273,7 @@ const BundleDetailPage = () => {
                 )}
                 
                 {/* View/Download buttons - only show for free bundles or purchased bundles */}
-                {bundle.bundle_pdf && (!bundle.is_paid || hasPurchased) && (
+                {bundle.bundle_pdf_url && (!bundle.is_paid || hasPurchased) && (
                   <>
                     <button
                       onClick={handleViewPDF}
@@ -294,7 +294,7 @@ const BundleDetailPage = () => {
                 )}
                 
                 {/* Message for paid bundles without purchase */}
-                {bundle.is_paid && !hasPurchased && !bundle.bundle_pdf && (
+                {bundle.is_paid && !hasPurchased && (
                   <div className="text-center py-4 bg-blue-50 rounded-md">
                     <p className="text-sm text-blue-700">
                       Purchase this bundle to access all papers
@@ -331,32 +331,48 @@ const BundleDetailPage = () => {
 
       {/* PDF Viewer Modal */}
       {showPDF && bundle.bundle_pdf_url && (
-        <PDFViewer
-          pdfUrl={bundle.bundle_pdf_url}
-          paperTitle={bundle.name}
-          onClose={() => setShowPDF(false)}
-        />
+        <div className="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50 p-4">
+          <div className="w-full max-w-6xl h-[90vh] bg-white rounded-xl overflow-hidden shadow-2xl">
+            <PDFViewer
+              pdfUrl={bundle.bundle_pdf_url}
+              paperTitle={bundle.name}
+              onDownload={() => handleDownload()}
+              onClose={() => setShowPDF(false)}
+            />
+          </div>
+        </div>
       )}
 
-      {/* Payment Modal (Placeholder) */}
+      {/* Payment Prompt Modal */}
       {showPaymentModal && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
           <div className="bg-white rounded-lg p-8 max-w-md w-full mx-4">
             <div className="text-center">
               <DynamicIcon name="Lock" className="mx-auto h-12 w-12 text-blue-600 mb-4" />
-              <h3 className="text-xl font-bold text-gray-900 mb-2">Payment Required</h3>
+              <h3 className="text-xl font-bold text-gray-900 mb-2">Purchase Required</h3>
               <p className="text-gray-600 mb-6">
-                This bundle is paid content. Payment gateway integration coming soon!
+                Add this bundle to your cart to unlock full PDF streaming, mark schemes, and unlimited downloads.
               </p>
               <div className="mb-6 p-4 bg-blue-50 rounded-lg">
                 <p className="text-2xl font-bold text-blue-600">${bundle.price} USD</p>
               </div>
-              <button
-                onClick={() => setShowPaymentModal(false)}
-                className="w-full px-4 py-2 bg-gray-200 text-gray-700 rounded-md hover:bg-gray-300 transition-colors"
-              >
-                Close
-              </button>
+              <div className="space-y-2">
+                <button
+                  onClick={() => {
+                    setShowPaymentModal(false);
+                    navigate('/cart');
+                  }}
+                  className="w-full px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors font-medium"
+                >
+                  Go to Cart &amp; Checkout
+                </button>
+                <button
+                  onClick={() => setShowPaymentModal(false)}
+                  className="w-full px-4 py-2 bg-gray-200 text-gray-700 rounded-md hover:bg-gray-300 transition-colors"
+                >
+                  Close
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -6,6 +6,7 @@ This file contains settings common to all environments.
 import os
 from pathlib import Path
 from datetime import timedelta
+from decimal import Decimal
 from decouple import config
 
 # Build paths
@@ -198,13 +199,7 @@ EMAIL_PORT = config('EMAIL_PORT', default=587, cast=int)
 EMAIL_USE_TLS = config('EMAIL_USE_TLS', default=True, cast=bool)
 EMAIL_HOST_USER = config('EMAIL_HOST_USER', default='')
 EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD', default='')
-
-# Cache
-CACHES = {
-    'default': {
-        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
-    }
-}
+DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='noreply@mathib.com')
 
 # Payment Gateway Settings
 # Stripe Configuration
@@ -215,6 +210,9 @@ STRIPE_WEBHOOK_SECRET = config('STRIPE_WEBHOOK_SECRET', default='')
 # Razorpay Configuration (for India)
 RAZORPAY_KEY_ID = config('RAZORPAY_KEY_ID', default='')
 RAZORPAY_KEY_SECRET = config('RAZORPAY_KEY_SECRET', default='')
+RAZORPAY_WEBHOOK_SECRET = config('RAZORPAY_WEBHOOK_SECRET', default='')
+USD_TO_INR_RATE = Decimal(str(config('USD_TO_INR_RATE', default='83.50')))
+ADMIN_INGEST_KEY = config('ADMIN_INGEST_KEY', default='')
 
 # Email Configuration
 LOGS_DIR = BASE_DIR / 'logs'

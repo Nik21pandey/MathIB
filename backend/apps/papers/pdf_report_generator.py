@@ -8,6 +8,7 @@ and auto-wrapped table styling with clean page breaks.
 import io
 from datetime import datetime
 from typing import Dict, Any, List
+from xml.sax.saxutils import escape as xml_escape
 
 from reportlab.lib.pagesizes import A4
 from reportlab.lib import colors
@@ -195,8 +196,9 @@ def build_bifurcated_pdf_report(report_data: Dict[str, Any]) -> bytes:
 
     # 1. Header Banner & Title Block
     title_text = "Content Bifurcation & Syllabus Structure Report"
-    doc_filename = report_data.get("filename", "Uploaded_Document.pdf")
-    subject = report_data.get("subject", "Mathematics")
+    doc_filename = xml_escape(str(report_data.get("filename", "Uploaded_Document.pdf")))
+    subject = xml_escape(str(report_data.get("subject", "Mathematics")))
+    engine_label = xml_escape(str(report_data.get('engine', 'Academic Taxonomy Engine')))
     now_str = datetime.now().strftime("%B %d, %Y · %H:%M UTC")
 
     story.append(Paragraph("MathIB Intelligence", ParagraphStyle('SuperLogo', fontName='Helvetica-Bold', fontSize=10, leading=12, textColor=colors.HexColor("#2563eb"))))
@@ -210,7 +212,7 @@ def build_bifurcated_pdf_report(report_data: Dict[str, Any]) -> bytes:
     meta_data = [
         [
             Paragraph("<b>Source File:</b>", meta_key_style),
-            Paragraph(str(doc_filename), meta_val_style),
+            Paragraph(doc_filename, meta_val_style),
             Paragraph("<b>Date Generated:</b>", meta_key_style),
             Paragraph(now_str, meta_val_style)
         ],
@@ -218,7 +220,7 @@ def build_bifurcated_pdf_report(report_data: Dict[str, Any]) -> bytes:
             Paragraph("<b>Analyzed Scope:</b>", meta_key_style),
             Paragraph(f"{report_data.get('pages_processed', report_data.get('total_pages', 1))} pages ({report_data.get('total_words', 0):,} words)", meta_val_style),
             Paragraph("<b>Classification Engine:</b>", meta_key_style),
-            Paragraph(f"{report_data.get('engine', 'Academic Taxonomy Engine')}", meta_val_style)
+            Paragraph(engine_label, meta_val_style)
         ]
     ]
 
@@ -288,16 +290,16 @@ def build_bifurcated_pdf_report(report_data: Dict[str, Any]) -> bytes:
     items = report_data.get("items", [])
     for idx, item in enumerate(items):
         item_num = idx + 1
-        unit_ref = item.get("unit_ref", f"Q{item_num}")
+        unit_ref = xml_escape(str(item.get("unit_ref", f"Q{item_num}")))
         marks = item.get("marks")
-        marks_str = f"<br/><font size=7 color='#475569'><b>[{marks} marks]</b></font>" if marks else ""
+        marks_str = f"<br/><font size=7 color='#475569'><b>[{xml_escape(str(marks))} marks]</b></font>" if marks else ""
         diagram_flag = "<br/><font size=6 color='#2563eb'>● Diagram</font>" if item.get("has_diagram") else ""
-        topic = item.get("topic", "General")
-        subtopic = item.get("subtopic", "Concept")
+        topic = xml_escape(str(item.get("topic", "General")))
+        subtopic = xml_escape(str(item.get("subtopic", "Concept")))
         diff = item.get("difficulty", "Intermediate")
-        page_ref = item.get("page_ref", "N/A")
-        justification = item.get("justification", "")
-        notes = item.get("key_notes", "")
+        page_ref = xml_escape(str(item.get("page_ref", "N/A")))
+        justification = xml_escape(str(item.get("justification", "")))
+        notes = xml_escape(str(item.get("key_notes", "")))
 
         # Format difficulty badge
         if diff == "Beginner":

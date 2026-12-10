@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, ReactNode } from 'react';
 import { logout as logoutApi } from '../utils/authApi';
 
 interface User {
@@ -12,6 +12,7 @@ interface User {
 interface AuthContextType {
   user: User | null;
   isLoggedIn: boolean;
+  loading: boolean;
   login: (userData: User) => void;
   logout: () => void;
   updateUser: (userData: User) => void;
@@ -31,49 +32,31 @@ interface AuthProviderProps {
   children: ReactNode;
 }
 
+const readStoredUser = (): User | null => {
+  try {
+    const token = localStorage.getItem('access_token');
+    const userData = localStorage.getItem('user');
+    if (token && userData && userData !== 'undefined' && userData !== 'null') {
+      return JSON.parse(userData) as User;
+    }
+  } catch {
+    localStorage.removeItem('user');
+    localStorage.removeItem('access_token');
+    localStorage.removeItem('refresh_token');
+  }
+  return null;
+};
+
 export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    // Check if user is authenticated on mount
-    const checkAuth = () => {
-      const token = localStorage.getItem('access_token');
-      const userData = localStorage.getItem('user');
-      
-      console.log('Checking auth - Token exists:', !!token);
-      console.log('Checking auth - User data:', userData);
-      
-      if (token && userData && userData !== 'undefined' && userData !== 'null') {
-        try {
-          const parsedUser = JSON.parse(userData);
-          console.log('Parsed user data:', parsedUser);
-          setUser(parsedUser);
-          setIsLoggedIn(true);
-        } catch (error) {
-          console.error('Failed to parse user data:', error);
-          // Clear invalid data
-          localStorage.removeItem('user');
-          localStorage.removeItem('access_token');
-          localStorage.removeItem('refresh_token');
-        }
-      } else {
-        console.log('No valid auth data found');
-      }
-      
-      setLoading(false);
-    };
-
-    checkAuth();
-  }, []);
+  const initialUser = readStoredUser();
+  const [user, setUser] = useState<User | null>(initialUser);
+  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(!!initialUser);
+  const [loading] = useState(false);
 
   const login = (userData: User) => {
-    console.log('AuthContext - Login called with userData:', userData);
     setUser(userData);
     setIsLoggedIn(true);
     localStorage.setItem('user', JSON.stringify(userData));
-    console.log('AuthContext - User data stored in localStorage');
   };
 
   const logout = async () => {
@@ -94,7 +77,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, isLoggedIn, login, logout, updateUser }}>
+    <AuthContext.Provider value={{ user, isLoggedIn, loading, login, logout, updateUser }}>
       {children}
     </AuthContext.Provider>
   );

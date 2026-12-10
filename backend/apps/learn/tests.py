@@ -148,4 +148,44 @@ class AdaptiveEngineTests(TestCase):
         self.assertTrue(data_rec['success'])
 
 
+class PasswordResetSecurityTests(TestCase):
+    def test_password_reset_confirm_validates_uid_and_token(self):
+        from django.contrib.auth import get_user_model
+        from django.utils.encoding import force_bytes
+        from django.utils.http import urlsafe_base64_encode
+        from apps.authentication.services import AuthService
+
+        User = get_user_model()
+        user = User.objects.create_user(
+            email='resetuser@example.com',
+            username='resetuser@example.com',
+            password='OldPassword123!',
+        )
+        uid = urlsafe_base64_encode(force_bytes(user.pk))
+        token = AuthService.generate_password_reset_token(user)
+        url = reverse('authentication:password-reset-confirm')
+
+        # Reject invalid token
+        bad_res = self.client.post(url, {
+            'uid': uid,
+            'token': 'invalid-token',
+            'new_password': 'NewStrongPassword123!',
+            'new_password_confirm': 'NewStrongPassword123!',
+        }, format='json')
+        self.assertEqual(bad_res.status_code, 400)
+        user.refresh_from_db()
+        self.assertTrue(user.check_password('OldPassword123!'))
+
+        # Accept valid uid + token and update password
+        ok_res = self.client.post(url, {
+            'uid': uid,
+            'token': token,
+            'new_password': 'NewStrongPassword123!',
+            'new_password_confirm': 'NewStrongPassword123!',
+        }, format='json')
+        self.assertEqual(ok_res.status_code, 200)
+        user.refresh_from_db()
+        self.assertTrue(user.check_password('NewStrongPassword123!'))
+
+
 

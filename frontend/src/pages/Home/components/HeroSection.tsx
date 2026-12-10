@@ -1,7 +1,7 @@
 ﻿import React from 'react';
 import { Link } from 'react-router-dom';
 import { AcademicCapIcon, ArrowRightIcon } from '@heroicons/react/24/outline';
-import { Book, MessageQuestion } from 'iconsax-react';
+import { Book } from 'iconsax-react';
 import Stats from './Stats';
 import type { Stat } from '../data/homeData';
 import { useAuth } from '../../../contexts/AuthContext';

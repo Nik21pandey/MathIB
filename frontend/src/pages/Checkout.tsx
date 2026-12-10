@@ -237,7 +237,7 @@ const Checkout = () => {
       const totalAmountInr = parseFloat(orderData.total_amount_inr);
       
       const options = {
-        key: import.meta.env.VITE_RAZORPAY_KEY_ID,
+        key: orderData.razorpay_key_id || import.meta.env.VITE_RAZORPAY_KEY_ID,
         amount: Math.round(totalAmountInr * 100), // Convert INR to paise
         currency: 'INR', // Always INR for Razorpay to enable UPI/Wallets
         name: 'MathIB',
@@ -337,8 +337,10 @@ const Checkout = () => {
   }
 
   const subtotal = cart.items.reduce((sum, item) => sum + parseFloat(item.subtotal), 0);
-  const tax = subtotal * 0.18; // 18% GST
-  const total = subtotal + tax;
+  const tax = Math.round(subtotal * 0.18 * 100) / 100; // 18% GST rounded to cents
+  const total = Math.round((subtotal + tax) * 100) / 100;
+  const usdToInrRate = 83.5;
+  const estimatedInr = Math.round(total * usdToInrRate * 100) / 100;
 
   return (
     <div className="min-h-screen bg-gray-50 py-8">
@@ -656,9 +658,9 @@ const Checkout = () => {
                   <>
                     <div className="flex justify-between text-sm text-gray-500 pb-2 border-b border-gray-100">
                       <span>Payment Amount (INR)</span>
-                      <span className="font-medium">₹{(total * 83).toFixed(2)}</span>
+                      <span className="font-medium">₹{estimatedInr.toFixed(2)}</span>
                     </div>
-                    <p className="text-xs text-gray-400 text-center">1 USD = 83 INR (approx.)</p>
+                    <p className="text-xs text-gray-400 text-center">1 USD = {usdToInrRate} INR (approx.)</p>
                   </>
                 )}
               </div>
@@ -685,7 +687,7 @@ const Checkout = () => {
                   <>
                     <DynamicIcon name="Lock" className="h-5 w-5" />
                     {paymentGateway === 'razorpay' 
-                      ? `Pay ₹${(total * 83).toFixed(2)}` 
+                      ? `Pay ₹${estimatedInr.toFixed(2)}` 
                       : `Pay $${total.toFixed(2)}`
                     }
                   </>

@@ -4,10 +4,14 @@ Payment Views - Cart, Orders, Payments, and Purchases
 from rest_framework import status
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import IsAuthenticated, AllowAny
 from django.db import transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.utils.decorators import method_decorator
+from django.views.decorators.csrf import csrf_exempt
+from django.conf import settings
 from decimal import Decimal
 
 from .models import Cart, CartItem, Order, OrderItem, Payment, UserPurchase
@@ -22,6 +26,47 @@ from apps.papers.models import Bundle, Paper
 import logging
 
 logger = logging.getLogger(__name__)
+
+
+def _finalize_order_payment(order: Order, payment: Payment, verification: dict) -> None:
+    """
+    Atomically mark Payment + Order complete, provision UserPurchase entitlements,
+    and clear the user's cart. Idempotent when order is already completed.
+    """
+    with transaction.atomic():
+        if order.status != 'completed':
+            payment.transaction_id = verification.get('transaction_id') or payment.transaction_id
+            payment.status = 'completed'
+            payment.completed_at = payment.completed_at or timezone.now()
+            gateway_response_clean = {
+                key: (str(value) if isinstance(value, Decimal) else value)
+                for key, value in verification.items()
+            }
+            payment.gateway_response = gateway_response_clean
+            payment.save()
+
+            order.status = 'completed'
+            order.completed_at = order.completed_at or timezone.now()
+            order.save()
+
+        for order_item in order.items.all():
+            UserPurchase.objects.update_or_create(
+                user=order.user,
+                bundle=order_item.bundle,
+                paper=order_item.paper,
+                defaults={
+                    'order': order,
+                    'purchase_price': order_item.price,
+                    'is_active': True,
+                }
+            )
+
+        try:
+            cart = Cart.objects.filter(user=order.user).first()
+            if cart:
+                cart.clear()
+        except Exception as cart_err:
+            logger.warning(f"Failed to clear cart for user {order.user_id}: {cart_err}")
 
 
 class CartView(APIView):
@@ -43,58 +88,93 @@ class CartView(APIView):
 
     def post(self, request):
         """Add item to cart"""
-        cart, created = Cart.objects.get_or_create(user=request.user)
-        
+        cart, _ = Cart.objects.get_or_create(user=request.user)
+
         bundle_id = request.data.get('bundle_id')
         paper_id = request.data.get('paper_id')
-        quantity = request.data.get('quantity', 1)
+        try:
+            quantity = int(request.data.get('quantity', 1))
+        except (TypeError, ValueError):
+            return Response({
+                'success': False,
+                'message': 'Quantity must be a positive integer'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        if quantity < 1:
+            return Response({
+                'success': False,
+                'message': 'Quantity must be at least 1'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Digital items are licensed 1x per student account
+        digital_qty = 1
 
         try:
             with transaction.atomic():
-                data = {'cart': cart.id, 'quantity': quantity}
-                
                 if bundle_id:
                     bundle = get_object_or_404(Bundle, id=bundle_id, is_active=True)
-                    
+
                     if not bundle.is_paid:
                         return Response({
                             'success': False,
                             'message': 'Cannot add free bundle to cart'
                         }, status=status.HTTP_400_BAD_REQUEST)
-                    
-                    # Check if already in cart
+
+                    if UserPurchase.objects.filter(user=request.user, bundle=bundle, is_active=True).exists():
+                        return Response({
+                            'success': False,
+                            'message': 'You have already purchased this bundle'
+                        }, status=status.HTTP_400_BAD_REQUEST)
+
                     cart_item, item_created = CartItem.objects.get_or_create(
                         cart=cart,
                         bundle=bundle,
-                        defaults={'price_at_addition': bundle.price, 'quantity': quantity}
+                        defaults={'price_at_addition': bundle.price, 'quantity': digital_qty}
                     )
-                    
+
                     if not item_created:
-                        cart_item.quantity += int(quantity)
-                        cart_item.save()
-                
+                        serializer = CartSerializer(cart)
+                        return Response({
+                            'success': True,
+                            'message': 'Item is already in your cart',
+                            'data': serializer.data
+                        }, status=status.HTTP_200_OK)
+
                 elif paper_id:
                     paper = get_object_or_404(Paper, id=paper_id, is_active=True)
-                    
-                    if not paper.is_premium:
+
+                    if not (paper.is_premium or not paper.is_free):
                         return Response({
                             'success': False,
                             'message': 'Cannot add free paper to cart'
                         }, status=status.HTTP_400_BAD_REQUEST)
-                    
-                    # Get paper price (assuming you'll add price field to Paper model)
+
+                    already_owned = UserPurchase.objects.filter(
+                        user=request.user,
+                        is_active=True,
+                    ).filter(Q(paper=paper) | Q(bundle__papers=paper)).exists()
+                    if already_owned:
+                        return Response({
+                            'success': False,
+                            'message': 'You already own this paper'
+                        }, status=status.HTTP_400_BAD_REQUEST)
+
                     paper_price = getattr(paper, 'price', Decimal('0.00'))
-                    
+
                     cart_item, item_created = CartItem.objects.get_or_create(
                         cart=cart,
                         paper=paper,
-                        defaults={'price_at_addition': paper_price, 'quantity': quantity}
+                        defaults={'price_at_addition': paper_price, 'quantity': digital_qty}
                     )
-                    
+
                     if not item_created:
-                        cart_item.quantity += int(quantity)
-                        cart_item.save()
-                
+                        serializer = CartSerializer(cart)
+                        return Response({
+                            'success': True,
+                            'message': 'Item is already in your cart',
+                            'data': serializer.data
+                        }, status=status.HTTP_200_OK)
+
                 else:
                     return Response({
                         'success': False,
@@ -148,10 +228,27 @@ class CartItemDetailView(APIView):
                 cart__user=request.user
             )
             
-            quantity = request.data.get('quantity')
-            if quantity:
-                cart_item.quantity = int(quantity)
-                cart_item.save()
+            raw_qty = request.data.get('quantity')
+            if raw_qty is None:
+                return Response({
+                    'success': False,
+                    'message': 'Quantity is required'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            try:
+                qty = int(raw_qty)
+            except (TypeError, ValueError):
+                return Response({
+                    'success': False,
+                    'message': 'Quantity must be a positive integer'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            if qty < 1:
+                return Response({
+                    'success': False,
+                    'message': 'Quantity must be at least 1'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            cart_item.quantity = qty
+            cart_item.save()
 
             serializer = CartItemSerializer(cart_item)
             return Response({
@@ -424,16 +521,48 @@ class ConfirmPaymentView(APIView):
                     }
                 }, status=status.HTTP_200_OK)
 
+            if order.status in ('cancelled', 'refunded'):
+                return Response({
+                    'success': False,
+                    'message': f'Cannot confirm payment for a {order.status} order'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if payment_method != payment.payment_method:
+                return Response({
+                    'success': False,
+                    'message': 'Payment method does not match order payment record'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
             # Verify with payment gateway
             if payment_method == 'stripe':
                 stripe_payment_intent_id = request.data.get('stripe_payment_intent_id')
+                if not stripe_payment_intent_id:
+                    return Response({
+                        'success': False,
+                        'message': 'Missing stripe_payment_intent_id'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+                if payment.payment_intent_id and stripe_payment_intent_id != payment.payment_intent_id:
+                    return Response({
+                        'success': False,
+                        'message': 'Stripe PaymentIntent ID mismatch'
+                    }, status=status.HTTP_400_BAD_REQUEST)
                 verification = PaymentService.verify_stripe_payment(stripe_payment_intent_id)
-                
+
             elif payment_method == 'razorpay':
                 razorpay_payment_id = request.data.get('razorpay_payment_id')
                 razorpay_order_id = request.data.get('razorpay_order_id')
                 razorpay_signature = request.data.get('razorpay_signature')
-                
+                if not all([razorpay_payment_id, razorpay_order_id, razorpay_signature]):
+                    return Response({
+                        'success': False,
+                        'message': 'Missing Razorpay payment confirmation fields'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+                if payment.payment_intent_id and razorpay_order_id != payment.payment_intent_id:
+                    return Response({
+                        'success': False,
+                        'message': 'Razorpay order ID mismatch'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
                 verification = PaymentService.verify_razorpay_payment(
                     razorpay_payment_id,
                     razorpay_order_id,
@@ -446,45 +575,32 @@ class ConfirmPaymentView(APIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
 
             if verification.get('success'):
-                with transaction.atomic():
-                    payment.transaction_id = verification.get('transaction_id')
-                    payment.status = 'completed'
-                    payment.completed_at = timezone.now()
-                    # Convert Decimal values to strings for JSON serialization
-                    gateway_response_clean = {}
-                    for key, value in verification.items():
-                        if isinstance(value, Decimal):
-                            gateway_response_clean[key] = str(value)
-                        else:
-                            gateway_response_clean[key] = value
-                    payment.gateway_response = gateway_response_clean
-                    payment.save()
+                verified_currency = verification.get('currency')
+                if verified_currency and str(verified_currency).upper() != payment.currency.upper():
+                    payment.mark_failed(
+                        f"Currency mismatch: expected {payment.currency}, got {verified_currency}"
+                    )
+                    return Response({
+                        'success': False,
+                        'message': 'Payment currency mismatch'
+                    }, status=status.HTTP_400_BAD_REQUEST)
 
-                    # Update order status
-                    order.status = 'completed'
-                    order.completed_at = timezone.now()
-                    order.save()
-
-                    # Provision UserPurchase access entitlements for all ordered items
-                    for order_item in order.items.all():
-                        UserPurchase.objects.update_or_create(
-                            user=request.user,
-                            bundle=order_item.bundle,
-                            paper=order_item.paper,
-                            defaults={
-                                'order': order,
-                                'purchase_price': order_item.price,
-                                'is_active': True,
-                            }
-                        )
-
-                    # Clear user's shopping cart after successful purchase
+                verified_amount = verification.get('amount')
+                if verified_amount is not None:
                     try:
-                        cart = Cart.objects.filter(user=request.user).first()
-                        if cart:
-                            cart.clear()
-                    except Exception as cart_err:
-                        logger.warning(f"Failed to clear cart for user {request.user.id}: {cart_err}")
+                        verified_decimal = Decimal(str(verified_amount))
+                    except Exception:
+                        verified_decimal = Decimal('0.00')
+                    if verified_decimal < (payment.amount - Decimal('0.01')):
+                        payment.mark_failed(
+                            f"Amount mismatch: expected {payment.amount}, got {verified_decimal}"
+                        )
+                        return Response({
+                            'success': False,
+                            'message': 'Verified payment amount is less than order total'
+                        }, status=status.HTTP_400_BAD_REQUEST)
+
+                _finalize_order_payment(order, payment, verification)
 
                 return Response({
                     'success': True,
@@ -535,7 +651,7 @@ class UserPurchasesView(APIView):
 
 class CheckPurchaseView(APIView):
     """
-    GET: Check if user has purchased a specific item
+    GET: Check if user has purchased a specific item (direct or via bundle)
     """
     permission_classes = [IsAuthenticated]
 
@@ -554,9 +670,8 @@ class CheckPurchaseView(APIView):
             elif paper_id:
                 purchase = UserPurchase.objects.filter(
                     user=request.user,
-                    paper_id=paper_id,
                     is_active=True
-                ).first()
+                ).filter(Q(paper_id=paper_id) | Q(bundle__papers__id=paper_id)).distinct().first()
             else:
                 return Response({
                     'success': False,
@@ -580,3 +695,88 @@ class CheckPurchaseView(APIView):
                 'success': False,
                 'message': str(e)
             }, status=status.HTTP_400_BAD_REQUEST)
+
+
+@method_decorator(csrf_exempt, name='dispatch')
+class StripeWebhookView(APIView):
+    """
+    POST: Asynchronous Stripe webhook handler for payment_intent events.
+    """
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        sig_header = request.META.get('HTTP_STRIPE_SIGNATURE', '')
+        result = PaymentService.process_webhook_stripe(request.body, sig_header)
+        intent_id = result.get('payment_intent_id')
+        event_type = result.get('event_type')
+
+        if event_type == 'payment_succeeded' and intent_id:
+            payment = Payment.objects.select_related('order', 'order__user').filter(
+                payment_intent_id=intent_id,
+                payment_method='stripe',
+            ).first()
+            if payment:
+                _finalize_order_payment(payment.order, payment, {
+                    'transaction_id': intent_id,
+                    'event_type': event_type,
+                    'metadata': result.get('metadata', {}),
+                })
+            return Response({'received': True}, status=status.HTTP_200_OK)
+
+        if event_type == 'payment_failed' and intent_id:
+            payment = Payment.objects.filter(payment_intent_id=intent_id, payment_method='stripe').first()
+            if payment and payment.status != 'completed':
+                payment.mark_failed(result.get('error', 'Stripe payment failed'))
+            return Response({'received': True}, status=status.HTTP_200_OK)
+
+        if not result.get('success', False):
+            return Response(
+                {'success': False, 'message': result.get('error', 'Invalid webhook')},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response({'received': True}, status=status.HTTP_200_OK)
+
+
+@method_decorator(csrf_exempt, name='dispatch')
+class RazorpayWebhookView(APIView):
+    """
+    POST: Asynchronous Razorpay webhook handler (HMAC-SHA256 verified).
+    """
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        sig_header = request.META.get('HTTP_X_RAZORPAY_SIGNATURE', '')
+        result = PaymentService.process_webhook_razorpay(request.body, sig_header)
+        if not result.get('success'):
+            return Response(
+                {'success': False, 'message': result.get('error', 'Invalid signature')},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        event_type = result.get('event_type', '')
+        razorpay_order_id = result.get('razorpay_order_id')
+
+        if razorpay_order_id and event_type in ('payment.captured', 'order.paid'):
+            payment = Payment.objects.select_related('order', 'order__user').filter(
+                payment_intent_id=razorpay_order_id,
+                payment_method='razorpay',
+            ).first()
+            if payment:
+                amt = result.get('amount')
+                curr = result.get('currency', payment.currency)
+                if amt is not None and amt < (payment.amount - Decimal('0.01')):
+                    return Response({'success': False, 'message': 'Amount mismatch'}, status=status.HTTP_400_BAD_REQUEST)
+                if curr.upper() != payment.currency.upper():
+                    return Response({'success': False, 'message': 'Currency mismatch'}, status=status.HTTP_400_BAD_REQUEST)
+                _finalize_order_payment(payment.order, payment, result)
+
+        elif razorpay_order_id and event_type == 'payment.failed':
+            payment = Payment.objects.filter(
+                payment_intent_id=razorpay_order_id,
+                payment_method='razorpay',
+            ).first()
+            if payment and payment.status != 'completed':
+                payment.mark_failed('Razorpay payment failed via webhook')
+
+        return Response({'received': True}, status=status.HTTP_200_OK)

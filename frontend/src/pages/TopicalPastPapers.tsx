@@ -1,26 +1,25 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Search,
-  Filter,
   Calculator,
-  BookOpen,
   Printer,
   Sparkles,
-  Layers,
   CheckCircle2,
-  ChevronDown,
   X,
   FileText,
   Plus,
-  HelpCircle,
-  Eye,
-  SlidersHorizontal,
-  GraduationCap
+  GraduationCap,
+  Clock,
+  Play,
+  Pause,
+  RotateCcw,
+  Target
 } from 'lucide-react';
 import { useCatalog } from '../learn/catalog';
-import type { Difficulty, Question, Syllabus, Topic } from '../learn/types';
+import type { Difficulty } from '../learn/types';
 import { DIFFICULTY_LABEL, DIFFICULTY_ORDER } from '../learn/types';
+import { useProgress, topicMastery } from '../learn/progress';
 import { useWorksheet } from '../contexts/WorksheetContext';
 import QuestionCard from '../components/learn/QuestionCard';
 import MathText from '../components/learn/MathText';
@@ -28,8 +27,9 @@ import { EmptyState } from '../components/learn/ui';
 
 export const TopicalPastPapers: React.FC = () => {
   const { index, loading } = useCatalog();
+  const progress = useProgress();
   const worksheet = useWorksheet();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
 
   // Filter States
   const [selectedSyllabus, setSelectedSyllabus] = useState<string>(searchParams.get('syllabus') || 'all');
@@ -41,9 +41,12 @@ export const TopicalPastPapers: React.FC = () => {
     (searchParams.get('calc') as any) || 'all'
   );
   const [highYieldOnly, setHighYieldOnly] = useState<boolean>(false);
+  const [focusWeakOnly, setFocusWeakOnly] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>(searchParams.get('q') || '');
   const [viewMode, setViewMode] = useState<'cards' | 'booklet'>('cards');
   const [addedAllBanner, setAddedAllBanner] = useState<boolean>(false);
+  const [timerRunning, setTimerRunning] = useState<boolean>(false);
+  const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
 
   // All Syllabuses with questions
   const liveSyllabuses = useMemo(() => {
@@ -91,6 +94,17 @@ export const TopicalPastPapers: React.FC = () => {
       // 4b. High Yield Filter (Revision Village style)
       if (highYieldOnly && !topic.high_yield) return false;
 
+      // 4c. Adaptive Weak / Unmastered Topic Focus
+      if (focusWeakOnly) {
+        const mastery = topicMastery(progress, index, topic.id);
+        const hasAttemptedAny = Object.keys(progress.marks).length > 0 || Object.keys(progress.quiz).length > 0;
+        if (hasAttemptedAny) {
+          if (mastery.status !== 'red' && mastery.status !== 'amber') return false;
+        } else if (mastery.status !== 'none') {
+          return false;
+        }
+      }
+
       // 5. Keyword search query
       if (searchQuery.trim()) {
         const query = searchQuery.toLowerCase().trim();
@@ -101,7 +115,16 @@ export const TopicalPastPapers: React.FC = () => {
 
       return true;
     });
-  }, [index, selectedSyllabus, selectedTopic, selectedDifficulty, calcFilter, highYieldOnly, searchQuery]);
+  }, [index, progress, selectedSyllabus, selectedTopic, selectedDifficulty, calcFilter, highYieldOnly, focusWeakOnly, searchQuery]);
+
+  const weakTopicQuestionsCount = useMemo(() => {
+    if (!index) return 0;
+    const hasAttemptedAny = Object.keys(progress.marks).length > 0 || Object.keys(progress.quiz).length > 0;
+    return index.catalog.questions.filter((q) => {
+      const mastery = topicMastery(progress, index, q.topic);
+      return hasAttemptedAny ? mastery.status === 'red' || mastery.status === 'amber' : mastery.status === 'none';
+    }).length;
+  }, [index, progress]);
 
   const highYieldQuestionsCount = useMemo(() => {
     if (!index) return 0;
@@ -117,6 +140,20 @@ export const TopicalPastPapers: React.FC = () => {
   }, [filteredQuestions]);
 
   const estimatedTimeMin = Math.round(totalMarks * 1.2);
+  const targetSeconds = Math.max(60, estimatedTimeMin * 60);
+
+  useEffect(() => {
+    if (!timerRunning) return;
+    const interval = window.setInterval(() => {
+      setElapsedSeconds((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [timerRunning]);
+
+  const remainingSeconds = targetSeconds - elapsedSeconds;
+  const isOvertime = remainingSeconds < 0;
+  const absTimerSec = Math.abs(remainingSeconds);
+  const timerLabel = `${isOvertime ? '+' : ''}${String(Math.floor(absTimerSec / 60)).padStart(2, '0')}:${String(absTimerSec % 60).padStart(2, '0')}`;
 
   // Question counts by topic helper
   const questionCountByTopic = useMemo(() => {
@@ -156,6 +193,8 @@ export const TopicalPastPapers: React.FC = () => {
     setSelectedTopic('all');
     setSelectedDifficulty('all');
     setCalcFilter('all');
+    setHighYieldOnly(false);
+    setFocusWeakOnly(false);
     setSearchQuery('');
   };
 
@@ -431,6 +470,18 @@ export const TopicalPastPapers: React.FC = () => {
                 <Sparkles className="w-3 h-3 text-amber-500" />
                 <span>High-Yield ({highYieldQuestionsCount})</span>
               </button>
+              <button
+                onClick={() => setFocusWeakOnly(!focusWeakOnly)}
+                className={`px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1 transition ${
+                  focusWeakOnly
+                    ? 'bg-rose-600 text-white shadow-2xs font-bold'
+                    : 'bg-rose-50 text-rose-800 border border-rose-200 hover:bg-rose-100'
+                }`}
+                title="Focus only on topics needing improvement or not yet attempted"
+              >
+                <Target className="w-3 h-3" />
+                <span>Weak Topics ({weakTopicQuestionsCount})</span>
+              </button>
             </div>
           </div>
 
@@ -482,7 +533,7 @@ export const TopicalPastPapers: React.FC = () => {
                 </span>
               )}
 
-              {(selectedSyllabus !== 'all' || selectedTopic !== 'all' || selectedDifficulty !== 'all' || calcFilter !== 'all' || searchQuery) && (
+              {(selectedSyllabus !== 'all' || selectedTopic !== 'all' || selectedDifficulty !== 'all' || calcFilter !== 'all' || highYieldOnly || focusWeakOnly || searchQuery) && (
                 <button
                   onClick={handleResetFilters}
                   className="text-xs text-blue-600 hover:text-blue-800 font-semibold underline ml-2"
@@ -493,7 +544,41 @@ export const TopicalPastPapers: React.FC = () => {
             </div>
 
             {/* View Mode Toggle */}
-            <div className="flex items-center gap-1">
+            <div className="flex flex-wrap items-center gap-2 ml-auto">
+              {/* Exam Room Pace Timer */}
+              <div
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-mono ${
+                  isOvertime
+                    ? 'bg-red-50 border-red-200 text-red-700'
+                    : remainingSeconds <= 120 && timerRunning
+                    ? 'bg-amber-50 border-amber-200 text-amber-800'
+                    : 'bg-slate-50 border-gray-200 text-gray-700'
+                }`}
+                title="IB / IGCSE Exam Pacing Timer (~1.2 min per mark)"
+              >
+                <Clock className="w-3.5 h-3.5" />
+                <span className="font-semibold">{timerLabel}</span>
+                <button
+                  type="button"
+                  onClick={() => setTimerRunning((r) => !r)}
+                  className="p-0.5 rounded hover:bg-white/80 text-gray-700"
+                  title={timerRunning ? 'Pause timer' : 'Start exam timer'}
+                >
+                  {timerRunning ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTimerRunning(false);
+                    setElapsedSeconds(0);
+                  }}
+                  className="p-0.5 rounded hover:bg-white/80 text-gray-500"
+                  title="Reset timer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                </button>
+              </div>
+
               <button
                 onClick={() => setViewMode('cards')}
                 className={`px-2.5 py-1 rounded text-xs font-semibold ${

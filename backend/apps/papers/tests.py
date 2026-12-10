@@ -166,3 +166,32 @@ class ExamParserTestCase(TestCase):
         self.assertEqual(q1['marks'], 5)
         self.assertIn('show that', q1['command_terms'])
         self.assertGreater(q1['cognitive_score'], 2.5)
+
+    def test_report_generator_escapes_xml_special_characters(self):
+        from apps.papers.pdf_report_generator import build_bifurcated_pdf_report
+        pdf_bytes = build_bifurcated_pdf_report({
+            'filename': 'exam_<2026>_&_paper.pdf',
+            'subject': 'Mathematics <HL> & Core',
+            'total_pages': 1,
+            'pages_processed': 1,
+            'total_words': 50,
+            'engine': 'MathIB Engine <Test>',
+            'items': [{
+                'unit_ref': 'Q1 <Part A> & B',
+                'marks': 4,
+                'has_diagram': True,
+                'topic': 'Inequalities <R>',
+                'subtopic': 'Solve x < 5 & y > 0',
+                'difficulty': 'Intermediate',
+                'page_ref': 'Page 1 & 2',
+                'justification': 'Inequality sign flips when x < 0',
+                'key_notes': 'Verify boundary x <= 5 & y >= 1',
+            }],
+        })
+        self.assertTrue(pdf_bytes.startswith(b'%PDF'))
+
+    def test_paper_list_handles_invalid_ordering_and_pagination(self):
+        url = reverse('papers:paper-list')
+        response = self.client.get(url, {'ordering': 'invalid_field;DROP TABLE', 'page': 'abc', 'page_size': '-5'})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data['success'])

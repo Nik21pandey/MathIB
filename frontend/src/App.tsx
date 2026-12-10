@@ -1,7 +1,8 @@
-﻿import React, { useState, lazy, Suspense } from 'react';
+﻿import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import Sidebar from './components/Sidebar';
+import { MathIBCommandPalette } from './components/MathIBCommandPalette';
 import { AuthProvider } from './contexts/AuthContext';
 import { CartProvider } from './contexts/CartContext';
 import { ProtectedRoute, PublicOnlyRoute } from './guards/RouteGuards';
@@ -53,6 +54,7 @@ const PageLoader: React.FC = () => (
 
 function AppContent() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [globalPaletteOpen, setGlobalPaletteOpen] = useState(false);
   const location = useLocation();
 
   const toggleSidebar = () => {
@@ -67,6 +69,29 @@ function AppContent() {
 
   // The printable worksheet is a bare page: no navbar, no sidebar.
   const isPrintPage = location.pathname.startsWith('/worksheet/print');
+  const isPapersPage =
+    location.pathname.startsWith('/papers') || location.pathname.startsWith('/past-papers');
+
+  useEffect(() => {
+    setGlobalPaletteOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (isPrintPage || isPapersPage) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setGlobalPaletteOpen((open) => !open);
+      }
+    };
+    const handleOpen = () => setGlobalPaletteOpen(true);
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('mathib:open-palette', handleOpen);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('mathib:open-palette', handleOpen);
+    };
+  }, [isPrintPage, isPapersPage]);
 
   const hideSidebar = isAuthPage || isPrintPage;
 
@@ -204,6 +229,12 @@ function AppContent() {
         </main>
       </div>
       <WorksheetTray />
+      {!isPrintPage && !isPapersPage && (
+        <MathIBCommandPalette
+          isOpen={globalPaletteOpen}
+          onClose={() => setGlobalPaletteOpen(false)}
+        />
+      )}
     </div>
   );
 }

@@ -1,9 +1,9 @@
 # MathIB Complete Codebase Audit, Proof of Edge & Production Deployment Runbook
 
-**Document Date:** November 27, 2026  
+**Document Date:** December 10, 2026  
 **Auditor:** Principal Full-Stack Architect, Mathematics Assessment Verifier & QA Lead  
 **Repository:** [github.com/Nik21pandey/MathIB](https://github.com/Nik21pandey/MathIB)  
-**Status:** **17/17 Backend Tests Passing (100%)**, **0 TypeScript Errors**, **Vite Build Clean (9.96s)**.
+**Status:** **24/24 Backend Tests Passing (100%)**, **10/10 Vitest Tests Passing**, **0 TypeScript Errors**, **Vite Build Clean**.
 
 ---
 
@@ -23,7 +23,8 @@ All **109 questions** across Cambridge IGCSE (0580/0606/0607), IBDP AA/AI HL/SL,
 - **Paywall DRM Enforcement:** Plugged raw GCS URL leakage in `serializers.py` by masking URLs for unauthorized users and routing paid papers through the dynamic email watermarker (`Licensed to {email}`).
 - **Bundle Access Propagation:** Verified that purchasing a bundle automatically grants access to every paper in that bundle.
 - **GST & Accounting Precision:** Replaced float multiplication with strict `ROUND_HALF_UP` 2-decimal quantization on 18% GST (`tax` and `total_amount`), synchronized cart item prices against active catalog prices to prevent price tampering, and converted the hardcoded USD-to-INR rate into a configurable setting (`USD_TO_INR_RATE = 83.50`).
-- **Memory Optimization (512MB RAM Safety):** Replaced bulk PDF buffering with `merge_pdf_fields_incremental` generator to stream multi-paper bundles under 65MB RAM.
+- **Live Payment & Auth Hardening:** Fixed `ConfirmPaymentView` to enforce gateway method/order-ID binding and verified amount/currency matching; added HMAC-SHA256 `RazorpayWebhookView` & `StripeWebhookView`; implemented real `uid` + `default_token_generator` validation in `PasswordResetConfirmView`; protected `start.sh` / `clear_all_papers` against wiping seeded learn questions on boot; escaped ReportLab XML special characters (`<`, `>`, `&`); added `JWT` header auth in `PDFCanvasViewer` and fixed `BundleDetail` / `PaperDetail` access flows.
+- **New Features:** Global `Ctrl+K` SPA Command Palette (`Navbar` + `App`), `TopicalPastPapers` Adaptive **Weak Topics** Filter & live Exam Pacing Timer, and one-click `PDFBifurcator` -> **Worksheet Builder** topic matching.
 
 ### 3. Proprietary R&D Inventions Added
 - **Layout-Aware Structural Exam Parser (`exam_parser.py`):** Uses vertical geometry clustering with PyMuPDF drawing/image region detection, multi-part slicing, and Bloom cognitive difficulty scoring.
@@ -96,15 +97,16 @@ MathIB stores official question papers and mark schemes in `https://storage.goog
 3. Go to **Settings** $\to$ **API Keys** $\to$ **Generate Key**.
 4. Note your **Key ID** (`rzp_live_...`) and **Key Secret**.
 5. Set up Webhook:
-   - Webhook URL: `https://mathib-backend.onrender.com/api/v1/payments/webhook/razorpay/`
-   - Active Events: `payment.captured`, `order.paid`.
+   - Webhook URL: `https://mathib-backend.onrender.com/api/v1/payments/webhooks/razorpay/`
+   - Active Events: `payment.captured`, `order.paid`, `payment.failed`.
+   - Copy the **Webhook Secret** into `RAZORPAY_WEBHOOK_SECRET`.
 
 #### B. Stripe (for Global Credit/Debit Cards & Apple Pay)
 1. Log in to [dashboard.stripe.com](https://dashboard.stripe.com).
 2. Toggle on **Live Mode**.
 3. Go to **Developers** $\to$ **API Keys** $\to$ copy **Publishable key** (`pk_live_...`) and **Secret key** (`sk_live_...`).
 4. Set up Webhook:
-   - Endpoint URL: `https://mathib-backend.onrender.com/api/v1/payments/webhook/stripe/`
+   - Endpoint URL: `https://mathib-backend.onrender.com/api/v1/payments/webhooks/stripe/`
    - Events: `payment_intent.succeeded`, `payment_intent.payment_failed`.
    - Copy the **Signing secret** (`whsec_...`).
 
@@ -126,8 +128,11 @@ MathIB stores official question papers and mark schemes in `https://storage.goog
 | `CSRF_TRUSTED_ORIGINS` | `https://*.onrender.com,https://*.vercel.app,https://mathib.com,https://www.mathib.com` | CSRF cookie origin validation |
 | `RAZORPAY_KEY_ID` | `rzp_live_...` | Live Razorpay Key ID |
 | `RAZORPAY_KEY_SECRET` | `...` | Live Razorpay Secret |
+| `RAZORPAY_WEBHOOK_SECRET` | `...` | Razorpay HMAC-SHA256 webhook verification secret |
 | `STRIPE_SECRET_KEY` | `sk_live_...` | Live Stripe Secret Key |
 | `STRIPE_WEBHOOK_SECRET` | `whsec_...` | Live Stripe Webhook Signing Secret |
+| `FRONTEND_URL` | `https://math-ib.vercel.app` | Base frontend URL for password reset & sitemaps |
+| `ADMIN_INGEST_KEY` | *(Optional 32+ char key)* | Dedicated key for bulk PDF ingestion endpoint |
 | `USD_TO_INR_RATE` | `83.50` | Exchange rate for currency conversion |
 | `ENABLE_PDF_WATERMARK` | `True` | Stamps dynamic email watermark on paid PDFs |
 
@@ -140,6 +145,8 @@ MathIB stores official question papers and mark schemes in `https://storage.goog
 1. Go to your Vercel Dashboard $\to$ select **`math-ib`** $\to$ **Settings** $\to$ **Environment Variables**.
 2. Ensure:
    - `VITE_API_URL` = `https://mathib-backend.onrender.com/api/v1`
+   - `VITE_STRIPE_PUBLIC_KEY` = `pk_live_...`
+   - `VITE_RAZORPAY_KEY_ID` = `rzp_live_...`
 3. **Custom Domain Setup:**
    - Go to **Settings** $\to$ **Domains**.
    - Add `mathib.com` and `www.mathib.com`.

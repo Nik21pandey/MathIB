@@ -260,13 +260,19 @@ const PastPapers: React.FC = () => {
       return yearFilter ? parseInt(yearFilter.name) : new Date().getFullYear();
     };
     const getZone = () => apiPaper.filters.find(f => f.filter_type_slug === 'zone')?.name;
+    const getPaperNumber = () => {
+      const paperFilter = apiPaper.filters.find(f => f.filter_type_slug === 'paper');
+      if (paperFilter?.name) return paperFilter.name;
+      const match = apiPaper.title.match(/Paper\s*\d+\w*/i);
+      return match ? match[0] : 'Paper';
+    };
     
     return {
       id: apiPaper.id,
       title: apiPaper.title,
       curriculum: getCurriculum(),
       subject: getSubject(),
-      paperNumber: apiPaper.title.split(' ').pop() || 'P1',
+      paperNumber: getPaperNumber(),
       year: getYear(),
       season: getSeason(),
       zone: getZone(),
@@ -320,8 +326,11 @@ const PastPapers: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    loadPapers();
-  }, [filters, location.search]);
+    const timer = setTimeout(() => {
+      loadPapers();
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [filters, location.search, searchQuery]);
 
   const loadPapers = async (): Promise<void> => {
     setLoading(true);
@@ -356,12 +365,12 @@ const PastPapers: React.FC = () => {
       
       let loadedPapers: Paper[] = [];
       if (response.success && response.data && response.data.length > 0) {
-        const mappedPapers = response.data.map(mapApiPaperToFrontend);
+        const mappedPapers: Paper[] = response.data.map(mapApiPaperToFrontend);
         
-        const paperIds = mappedPapers.map(p => p.id);
+        const paperIds = mappedPapers.map((p: Paper) => p.id);
         try {
           const favoriteMap = await checkMultipleFavorites(paperIds);
-          loadedPapers = mappedPapers.map(paper => ({
+          loadedPapers = mappedPapers.map((paper: Paper) => ({
             ...paper,
             isFavorite: favoriteMap.get(paper.id) || false
           }));
@@ -646,6 +655,7 @@ const PastPapers: React.FC = () => {
       {/* MathIB Command Palette */}
       <MathIBCommandPalette
         isOpen={terminalOpen}
+        onOpen={() => setTerminalOpen(true)}
         onClose={() => setTerminalOpen(false)}
         onApplyFilter={handleFilterChange}
         onClearFilters={handleClearAll}

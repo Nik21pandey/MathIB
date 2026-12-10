@@ -1,4 +1,5 @@
 import React, { useState, useRef, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Upload,
   FileText,
@@ -15,12 +16,12 @@ import {
   FileDown,
   Printer,
   Sparkles,
-  BarChart3,
   Layers,
   ArrowRight,
   RefreshCw,
-  BookOpen,
 } from 'lucide-react';
+import { useCatalog } from '../learn/catalog';
+import { useWorksheet } from '../contexts/WorksheetContext';
 import {
   bifurcatePdf,
   downloadPdfReport,
@@ -33,6 +34,10 @@ import {
 type StepStatus = 'idle' | 'uploading' | 'extracting' | 'bifurcating' | 'ready' | 'error';
 
 export const PDFBifurcator: React.FC = () => {
+  const navigate = useNavigate();
+  const { index: catalogIndex } = useCatalog();
+  const worksheet = useWorksheet();
+  const [worksheetSyncedCount, setWorksheetSyncedCount] = useState<number | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [subjectHint, setSubjectHint] = useState<string>('');
   const [maxPages, setMaxPages] = useState<number>(30);
@@ -203,6 +208,43 @@ export const PDFBifurcator: React.FC = () => {
       },
     };
   }, [reportData]);
+
+  // Match bifurcated units to interactive MathIB topical questions for one-click Worksheet / Practice export
+  const matchedQuestionIds = useMemo(() => {
+    if (!reportData || !catalogIndex) return [];
+    const tokens = new Set<string>();
+    for (const item of filteredItems) {
+      `${item.topic} ${item.subtopic}`
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter((w) => w.length >= 4)
+        .forEach((w) => tokens.add(w));
+    }
+    if (tokens.size === 0) return [];
+    const matched: string[] = [];
+    for (const q of catalogIndex.catalog.questions) {
+      const topicObj = catalogIndex.topic(q.topic);
+      const hay = `${topicObj?.name || ''} ${topicObj?.summary || ''} ${q.stem}`.toLowerCase();
+      let hits = 0;
+      for (const tok of tokens) {
+        if (hay.includes(tok)) {
+          hits++;
+          if (hits >= 1) break;
+        }
+      }
+      if (hits >= 1) {
+        matched.push(q.id);
+      }
+    }
+    return matched.slice(0, 15);
+  }, [reportData, catalogIndex, filteredItems]);
+
+  const handleSendMatchedToWorksheet = () => {
+    if (matchedQuestionIds.length === 0) return;
+    worksheet.addMany(matchedQuestionIds);
+    setWorksheetSyncedCount(matchedQuestionIds.length);
+    setTimeout(() => setWorksheetSyncedCount(null), 4000);
+  };
 
   // Item modifications
   const handleStartEdit = (item: BifurcatedItem) => {
@@ -471,7 +513,7 @@ export const PDFBifurcator: React.FC = () => {
             </div>
 
             {/* Active Stepper Status */}
-            {status !== 'idle' && status !== 'ready' && (
+            {(status === 'uploading' || status === 'extracting' || status === 'bifurcating' || status === 'error') && (
               <div className="mt-6 p-4 rounded-xl bg-slate-50 border border-slate-200">
                 <div className="space-y-3">
                   <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
@@ -546,6 +588,17 @@ export const PDFBifurcator: React.FC = () => {
                   Print
                 </button>
 
+                {matchedQuestionIds.length > 0 && (
+                  <button
+                    onClick={handleSendMatchedToWorksheet}
+                    className="px-3.5 py-2 rounded-xl text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 transition flex items-center gap-1.5"
+                    title="Send matching practice questions into the Worksheet Builder"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Worksheet ({matchedQuestionIds.length})
+                  </button>
+                )}
+
                 <button
                   onClick={handleExportPdf}
                   disabled={isExportingPdf}
@@ -564,7 +617,21 @@ export const PDFBifurcator: React.FC = () => {
                   )}
                 </button>
               </div>
+              {/* Action Buttons end banner */}
             </div>
+
+            {worksheetSyncedCount !== null && (
+              <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5 flex items-center justify-between text-xs text-emerald-800 font-medium">
+                <span>Added {worksheetSyncedCount} matched practice questions to your Worksheet Builder tray.</span>
+                <button
+                  type="button"
+                  onClick={() => navigate('/worksheet-builder')}
+                  className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                >
+                  Open Worksheet Builder →
+                </button>
+              </div>
+            )}
 
             {/* Executive Metric Cards */}
             {currentSummary && (
@@ -916,7 +983,14 @@ export const PDFBifurcator: React.FC = () => {
                               )}
                             </td>
                             <td className="py-3.5 px-4 text-center">
-                              <div className="flex items-center justify-center gap-1.5 opacity-70 hover:opacity-100 transition">
+                              <div className="flex items-center justify-center gap-1.5 opacity-80 hover:opacity-100 transition">
+                                <button
+                                  onClick={() => navigate(`/topical?q=${encodeURIComponent(item.subtopic || item.topic)}`)}
+                                  className="px-2 py-0.5 rounded text-[11px] font-semibold bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200"
+                                  title="Practice similar topical past paper questions"
+                                >
+                                  Practice
+                                </button>
                                 <button
                                   onClick={() => handleStartEdit(item)}
                                   className="p-1 rounded text-slate-500 hover:text-blue-600 hover:bg-blue-50"

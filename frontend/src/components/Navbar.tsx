@@ -105,8 +105,16 @@ const Navbar: React.FC<NavbarProps> = ({ toggleSidebar }) => {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Instant topic search (e.g. Surds, Maclaurin, Voronoi)..."
-                className="block w-full pl-10 pr-4 py-2 border border-gray-300 rounded-xl text-sm bg-gray-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="block w-full pl-10 pr-20 py-2 border border-gray-300 rounded-xl text-sm bg-gray-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent('mathib:open-palette'))}
+                className="absolute right-2 top-1/2 -translate-y-1/2 px-2 py-0.5 text-[11px] font-mono font-semibold text-gray-500 bg-white border border-gray-200 rounded-md hover:border-blue-400 hover:text-blue-600 shadow-2xs"
+                title="Open Quick Command Palette (Ctrl+K)"
+              >
+                ⌘K
+              </button>
             </div>
           </form>
 

@@ -8,9 +8,6 @@ import {
   Lightbulb, 
   Calculator, 
   Download,
-  Share2,
-  Printer,
-  ChevronDown,
   Layers
 } from 'lucide-react';
 import MathText from './learn/MathText';
@@ -66,7 +63,6 @@ export const ExamStudio: React.FC<ExamStudioProps> = ({
   season,
   year,
   pdfUrl,
-  markschemeUrl,
   questions = [],
   onDownloadQP,
   onDownloadMS,

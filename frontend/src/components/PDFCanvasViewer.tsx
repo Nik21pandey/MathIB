@@ -17,15 +17,13 @@ export const PDFCanvasViewer: React.FC<PDFCanvasViewerProps> = ({
   url,
   currentPage,
   zoom,
-  onTotalPagesLoaded,
-  onPageChange
+  onTotalPagesLoaded
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [pdfDoc, setPdfDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [renderError, setRenderError] = useState<string | null>(null);
-  const [totalPages, setTotalPages] = useState<number>(1);
   const renderTaskRef = useRef<any>(null);
 
   // Load PDF Document when url changes
@@ -36,18 +34,23 @@ export const PDFCanvasViewer: React.FC<PDFCanvasViewerProps> = ({
 
     const loadDoc = async () => {
       try {
-        const loadingTask = pdfjsLib.getDocument({
+        const accessToken = localStorage.getItem('access_token');
+        const isBackendStream = url.includes('/api/v1/');
+        const docConfig: any = {
           url,
           cMapUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/',
           cMapPacked: true,
           standardFontDataUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/',
-        });
+        };
+        if (isBackendStream && accessToken) {
+          docConfig.httpHeaders = { Authorization: `Bearer ${accessToken}` };
+        }
+        const loadingTask = pdfjsLib.getDocument(docConfig);
 
         const doc = await loadingTask.promise;
         if (isCancelled) return;
 
         setPdfDoc(doc);
-        setTotalPages(doc.numPages);
         onTotalPagesLoaded?.(doc.numPages);
         setLoading(false);
       } catch (err: any) {

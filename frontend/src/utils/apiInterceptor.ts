@@ -126,7 +126,7 @@ export const fetchWithAuth = async (
     localStorage.removeItem('user');
 
     // Only redirect to login if current route is protected
-    const protectedPaths = ['/profile', '/checkout', '/my-purchases', '/favorites'];
+    const protectedPaths = ['/profile', '/checkout', '/purchases', '/cart', '/orders/', '/favorites'];
     const isProtected = protectedPaths.some((p) => window.location.pathname.startsWith(p));
     if (isProtected && window.location.pathname !== '/login/') {
       window.location.href = '/login/';

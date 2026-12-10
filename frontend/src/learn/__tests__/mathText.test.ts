@@ -42,4 +42,11 @@ describe('MathText Tokenizer', () => {
     expect(boldToken).toBeDefined();
     expect(italicToken).toBeDefined();
   });
+
+  it('keeps inequalities like $x < 5$ and multiple math segments intact', () => {
+    const input = 'Given $x < 5$ and $y > -2$, find $x + y$.';
+    const tokens = tokenize(input);
+    const mathTokens = tokens.filter((t) => t.type === 'math');
+    expect(mathTokens.map((t) => t.value)).toEqual(['x < 5', 'y > -2', 'x + y']);
+  });
 });

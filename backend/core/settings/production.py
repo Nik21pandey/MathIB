@@ -4,11 +4,6 @@ from .base import *
 
 DEBUG = config('DEBUG', default=False, cast=bool)
 
-ALLOWED_HOSTS = [
-    h.strip() for h in config('ALLOWED_HOSTS', default='.onrender.com,.railway.app,.vercel.app,localhost,127.0.0.1').split(',')
-    if h.strip()
-]
-
 DATABASE_URL = config('DATABASE_URL', default='')
 if DATABASE_URL:
     DATABASES = {
@@ -21,7 +16,7 @@ if DATABASE_URL:
 else:
     DATABASES = {
         'default': {
-            'ENGINE': 'django.db.backends.sqlite3',
+            'ENGINE': 'django.core.backends.sqlite3' if False else 'django.db.backends.sqlite3',
             'NAME': BASE_DIR / 'db.sqlite3',
         }
     }
@@ -33,16 +28,6 @@ CSRF_COOKIE_SECURE = True
 SECURE_HSTS_SECONDS = 31536000
 SECURE_HSTS_INCLUDE_SUBDOMAINS = True
 SECURE_HSTS_PRELOAD = True
-
-CORS_ALLOW_ALL_ORIGINS = config('CORS_ALLOW_ALL_ORIGINS', default=False, cast=bool)
-CORS_ALLOWED_ORIGINS = [
-    o.strip() for o in config('CORS_ALLOWED_ORIGINS', default='http://localhost:5173').split(',')
-    if o.strip()
-]
-CSRF_TRUSTED_ORIGINS = [
-    o.strip() for o in config('CSRF_TRUSTED_ORIGINS', default='https://*.onrender.com,https://*.vercel.app').split(',')
-    if o.strip()
-]
 
 # Storage configuration (Supports Google Cloud Storage or FileSystem)
 GS_BUCKET_NAME = config('GS_BUCKET_NAME', default='')

@@ -154,18 +154,15 @@ class PasswordResetRequestSerializer(serializers.Serializer):
     email = serializers.EmailField(required=True)
     
     def validate_email(self, value):
-        """Validate email exists"""
-        if not UserService.check_email_exists(value.lower()):
-            raise serializers.ValidationError(
-                "No user found with this email address."
-            )
-        return value.lower()
+        """Normalize email without exposing account existence."""
+        return value.lower().strip()
 
 
 class PasswordResetConfirmSerializer(serializers.Serializer):
     """
     Serializer for password reset confirmation
     """
+    uid = serializers.CharField(required=True)
     token = serializers.CharField(required=True)
     new_password = serializers.CharField(
         required=True,

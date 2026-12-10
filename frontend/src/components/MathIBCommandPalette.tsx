@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Filter,
   ArrowRight,
@@ -21,31 +22,48 @@ interface TerminalAction {
 
 export interface MathIBCommandPaletteProps {
   isOpen: boolean;
+  onOpen?: () => void;
   onClose: () => void;
-  onApplyFilter: (key: string, value: string) => void;
-  onClearFilters: () => void;
+  onApplyFilter?: (key: string, value: string) => void;
+  onClearFilters?: () => void;
   onSelectPaperByQuery?: (query: string) => void;
   onToggleMarkScheme?: (active: boolean) => void;
   onPageChange?: (delta: number) => void;
   onDownloadCurrent?: (type: 'qp' | 'ms') => void;
-  activeFiltersCount: number;
-  totalPapersCount: number;
+  activeFiltersCount?: number;
+  totalPapersCount?: number;
 }
 
 export const MathIBCommandPalette: React.FC<MathIBCommandPaletteProps> = ({
   isOpen,
+  onOpen,
   onClose,
   onApplyFilter,
   onClearFilters,
   onToggleMarkScheme,
   onDownloadCurrent,
-  activeFiltersCount,
-  totalPapersCount,
+  activeFiltersCount = 0,
+  totalPapersCount = 87,
 }) => {
+  const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+
+  const navigateAndClose = (path: string) => {
+    navigate(path);
+    onClose();
+  };
+
+  const triggerFilter = (key: string, value: string) => {
+    if (onApplyFilter) {
+      onApplyFilter(key, value);
+    } else {
+      navigate(`/papers?${key}=${encodeURIComponent(value)}`);
+    }
+    onClose();
+  };
 
   // Auto-focus input when opened
   useEffect(() => {
@@ -56,26 +74,98 @@ export const MathIBCommandPalette: React.FC<MathIBCommandPaletteProps> = ({
     }
   }, [isOpen]);
 
-  // Global key listener for Ctrl+K / Cmd+K and Esc
+  // Global key listener for Ctrl+K / Cmd+K, custom open event, and Esc
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         if (isOpen) {
           onClose();
+        } else if (onOpen) {
+          onOpen();
         }
       } else if (e.key === 'Escape' && isOpen) {
         e.preventDefault();
         onClose();
       }
     };
+    const handleCustomOpen = () => {
+      if (!isOpen && onOpen) onOpen();
+    };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+    window.addEventListener('mathib:open-palette', handleCustomOpen);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('mathib:open-palette', handleCustomOpen);
+    };
+  }, [isOpen, onOpen, onClose]);
 
   // Predefined command actions
   const allActions: TerminalAction[] = [
-    // Filters - Papers
+    // AI Tools & Navigation
+    {
+      id: 'nav-topical',
+      category: 'navigation',
+      title: 'Open Topical Past Papers Bank',
+      description: 'Filter 109 curated IB, IGCSE, MYP & A-Level exam questions by topic & difficulty',
+      badge: 'Topical',
+      keywords: ['topical', 'questions', 'bank', 'practice', 'topic'],
+      run: () => navigateAndClose('/topical'),
+    },
+    {
+      id: 'nav-daily5',
+      category: 'navigation',
+      title: 'Start Daily 5 Adaptive Drill',
+      description: 'Daily mixed 5-question exam warm-up with spaced-repetition practice',
+      badge: 'Daily 5',
+      keywords: ['daily', 'daily 5', 'drill', 'warmup', 'adaptive'],
+      run: () => navigateAndClose('/daily-5'),
+    },
+    {
+      id: 'ai-bifurcator',
+      category: 'ai',
+      title: 'AI PDF Bifurcator & Difficulty Extractor',
+      description: 'Upload any exam PDF to bifurcate into Topic, Subtopic & Difficulty',
+      badge: 'AI Engine',
+      keywords: ['bifurcate', 'extract', 'ai', 'difficulty', 'analyze', 'upload pdf'],
+      run: () => navigateAndClose('/bifurcator'),
+    },
+    {
+      id: 'nav-worksheet',
+      category: 'navigation',
+      title: 'Tool: Worksheet & Exam Builder',
+      description: 'Build custom print-ready problem sheets and tests with paired mark schemes',
+      badge: 'Builder',
+      keywords: ['worksheet', 'builder', 'exam builder', 'custom test', 'print'],
+      run: () => navigateAndClose('/worksheet-builder'),
+    },
+    {
+      id: 'nav-syllabus',
+      category: 'navigation',
+      title: 'Navigate: Learn by Syllabus',
+      description: 'Browse structured formula notes, diagrams & drills across all syllabuses',
+      badge: 'Learn',
+      keywords: ['syllabus', 'learn', 'curriculum', 'topics', 'notes'],
+      run: () => navigateAndClose('/learn'),
+    },
+    {
+      id: 'nav-papers',
+      category: 'navigation',
+      title: 'Official Past Papers & Mark Schemes',
+      description: 'Search and preview official Cambridge, IB, and Edexcel question papers',
+      badge: 'Papers',
+      keywords: ['papers', 'past papers', 'official', 'markscheme'],
+      run: () => navigateAndClose('/papers'),
+    },
+    {
+      id: 'nav-bundles',
+      category: 'navigation',
+      title: 'Mock & Revision Bundles',
+      description: 'Explore complete mock paper packs and revision bundles',
+      badge: 'Bundles',
+      keywords: ['bundles', 'mock', 'packs', 'store'],
+      run: () => navigateAndClose('/bundles'),
+    },
     {
       id: 'filter-p4',
       category: 'filter',
@@ -83,10 +173,7 @@ export const MathIBCommandPalette: React.FC<MathIBCommandPaletteProps> = ({
       description: 'Isolate all Cambridge Paper 4 extended calculator examinations',
       badge: '40 Papers',
       keywords: ['p4', 'paper 4', 'paper-4', 'calculator'],
-      run: () => {
-        onApplyFilter('paper', 'paper-4');
-        onClose();
-      },
+      run: () => triggerFilter('paper', 'paper-4'),
     },
     {
       id: 'filter-p2',
@@ -95,10 +182,7 @@ export const MathIBCommandPalette: React.FC<MathIBCommandPaletteProps> = ({
       description: 'Isolate all Cambridge Paper 2 examinations',
       badge: '40 Papers',
       keywords: ['p2', 'paper 2', 'paper-2', 'non-calculator'],
-      run: () => {
-        onApplyFilter('paper', 'paper-2');
-        onClose();
-      },
+      run: () => triggerFilter('paper', 'paper-2'),
     },
     {
       id: 'filter-p6',
@@ -107,12 +191,8 @@ export const MathIBCommandPalette: React.FC<MathIBCommandPaletteProps> = ({
       description: 'Isolate all 0607 Paper 6 investigation and modelling examinations',
       badge: '7 Papers',
       keywords: ['p6', 'paper 6', 'paper-6', 'investigation', 'modelling'],
-      run: () => {
-        onApplyFilter('paper', 'paper-6');
-        onClose();
-      },
+      run: () => triggerFilter('paper', 'paper-6'),
     },
-    // Filters - Curriculum
     {
       id: 'filter-0580',
       category: 'filter',
@@ -120,10 +200,7 @@ export const MathIBCommandPalette: React.FC<MathIBCommandPaletteProps> = ({
       description: 'Filter to Cambridge 0580 Mathematics papers & mark schemes',
       badge: '64 Papers',
       keywords: ['0580', 'igcse 0580', 'core', 'extended', 'cambridge math'],
-      run: () => {
-        onApplyFilter('curriculum', 'cambridge-igcse-mathematics-0580');
-        onClose();
-      },
+      run: () => triggerFilter('curriculum', 'cambridge-igcse-mathematics-0580'),
     },
     {
       id: 'filter-0607',
@@ -132,12 +209,8 @@ export const MathIBCommandPalette: React.FC<MathIBCommandPaletteProps> = ({
       description: 'Filter to Cambridge 0607 International Mathematics papers',
       badge: '23 Papers',
       keywords: ['0607', 'international math', 'igcse 0607'],
-      run: () => {
-        onApplyFilter('curriculum', 'cambridge-igcse-international-mathematics-0607');
-        onClose();
-      },
+      run: () => triggerFilter('curriculum', 'cambridge-igcse-international-mathematics-0607'),
     },
-    // Filters - Years
     {
       id: 'filter-2026',
       category: 'filter',
@@ -145,10 +218,7 @@ export const MathIBCommandPalette: React.FC<MathIBCommandPaletteProps> = ({
       description: 'View the latest 2026 official question papers and mark schemes',
       badge: 'Latest',
       keywords: ['2026', 'latest', 'newest'],
-      run: () => {
-        onApplyFilter('year', '2026');
-        onClose();
-      },
+      run: () => triggerFilter('year', '2026'),
     },
     {
       id: 'filter-2025',
@@ -157,10 +227,7 @@ export const MathIBCommandPalette: React.FC<MathIBCommandPaletteProps> = ({
       description: 'Filter papers from the 2025 examination year',
       badge: '34 Papers',
       keywords: ['2025'],
-      run: () => {
-        onApplyFilter('year', '2025');
-        onClose();
-      },
+      run: () => triggerFilter('year', '2025'),
     },
     {
       id: 'filter-2024',
@@ -169,10 +236,7 @@ export const MathIBCommandPalette: React.FC<MathIBCommandPaletteProps> = ({
       description: 'Filter papers from the 2024 examination year',
       badge: '14 Papers',
       keywords: ['2024'],
-      run: () => {
-        onApplyFilter('year', '2024');
-        onClose();
-      },
+      run: () => triggerFilter('year', '2024'),
     },
     // Filters - Seasons
     {
@@ -182,10 +246,7 @@ export const MathIBCommandPalette: React.FC<MathIBCommandPaletteProps> = ({
       description: 'Filter papers from the Feb/March exam series',
       badge: 'Feb/March',
       keywords: ['feb', 'march', 'february', 'm26', 'm25'],
-      run: () => {
-        onApplyFilter('season', 'febmarch');
-        onClose();
-      },
+      run: () => triggerFilter('season', 'febmarch'),
     },
     {
       id: 'filter-mayjune',
@@ -194,10 +255,7 @@ export const MathIBCommandPalette: React.FC<MathIBCommandPaletteProps> = ({
       description: 'Filter papers from the May/June examination series',
       badge: 'May/June',
       keywords: ['may', 'june', 'summer', 's25', 's24'],
-      run: () => {
-        onApplyFilter('season', 'mayjune');
-        onClose();
-      },
+      run: () => triggerFilter('season', 'mayjune'),
     },
     {
       id: 'filter-octnov',
@@ -206,107 +264,80 @@ export const MathIBCommandPalette: React.FC<MathIBCommandPaletteProps> = ({
       description: 'Filter papers from the Oct/Nov examination series',
       badge: 'Oct/Nov',
       keywords: ['oct', 'nov', 'winter', 'w25', 'w24'],
-      run: () => {
-        onApplyFilter('season', 'octnov');
-        onClose();
-      },
+      run: () => triggerFilter('season', 'octnov'),
     },
-    // Clear Filters
-    {
-      id: 'clear-filters',
-      category: 'filter',
-      title: 'Reset & Clear All Active Filters',
-      description: 'Reset all dropdowns and display the entire 87 paper catalog',
-      badge: 'Reset',
-      keywords: ['clear', 'reset', 'all', 'restore'],
-      run: () => {
-        onClearFilters();
-        onClose();
-      },
-    },
-    // Viewer Controls
-    {
-      id: 'view-ms',
-      category: 'viewer',
-      title: 'Viewer: Switch to Mark Scheme (MS)',
-      description: 'Toggle right-hand vector canvas to the official Cambridge Mark Scheme',
-      badge: 'Mark Scheme',
-      keywords: ['ms', 'markscheme', 'mark scheme', 'answers', 'solution', 'criteria'],
-      run: () => {
-        onToggleMarkScheme?.(true);
-        onClose();
-      },
-    },
-    {
-      id: 'view-qp',
-      category: 'viewer',
-      title: 'Viewer: Switch to Question Paper (QP)',
-      description: 'Toggle right-hand vector canvas to the official Question Paper booklet',
-      badge: 'Question Paper',
-      keywords: ['qp', 'question paper', 'booklet', 'questions'],
-      run: () => {
-        onToggleMarkScheme?.(false);
-        onClose();
-      },
-    },
-    {
-      id: 'download-qp',
-      category: 'viewer',
-      title: 'Download: Question Paper PDF',
-      description: 'Instantly download the active official Question Paper PDF',
-      badge: 'PDF',
-      keywords: ['download qp', 'get qp', 'save qp'],
-      run: () => {
-        onDownloadCurrent?.('qp');
-        onClose();
-      },
-    },
-    {
-      id: 'download-ms',
-      category: 'viewer',
-      title: 'Download: Mark Scheme PDF',
-      description: 'Instantly download the active official Mark Scheme PDF',
-      badge: 'PDF',
-      keywords: ['download ms', 'get ms', 'save ms'],
-      run: () => {
-        onDownloadCurrent?.('ms');
-        onClose();
-      },
-    },
-    // AI Tools & Navigation
-    {
-      id: 'nav-bifurcator',
-      category: 'ai',
-      title: 'Tool: Launch PDF Content Bifurcator',
-      description: 'Upload any exam PDF to bifurcate into Topic, Subtopic & Difficulty',
-      badge: 'AI Engine',
-      keywords: ['bifurcate', 'extract', 'ai', 'difficulty', 'analyze', 'upload pdf'],
-      run: () => {
-        window.location.href = '/bifurcator';
-      },
-    },
-    {
-      id: 'nav-worksheet',
-      category: 'navigation',
-      title: 'Tool: Worksheet & Exam Builder',
-      description: 'Build custom print-ready problem sheets and tests',
-      badge: 'Builder',
-      keywords: ['worksheet', 'builder', 'exam builder', 'custom test'],
-      run: () => {
-        window.location.href = '/worksheet-builder';
-      },
-    },
-    {
-      id: 'nav-syllabus',
-      category: 'navigation',
-      title: 'Navigate: Learn by Syllabus',
-      description: 'Browse curated drills and concept workspaces by exam syllabus',
-      badge: 'Learn',
-      keywords: ['syllabus', 'learn', 'curriculum', 'topics'],
-      run: () => {
-        window.location.href = '/learn';
-      },
-    },
+    ...(onClearFilters
+      ? [
+          {
+            id: 'clear-filters',
+            category: 'filter' as const,
+            title: 'Reset & Clear All Active Filters',
+            description: 'Reset all dropdowns and display the entire 87 paper catalog',
+            badge: 'Reset',
+            keywords: ['clear', 'reset', 'all', 'restore'],
+            run: () => {
+              onClearFilters();
+              onClose();
+            },
+          },
+        ]
+      : []),
+    ...(onToggleMarkScheme
+      ? [
+          {
+            id: 'view-ms',
+            category: 'viewer' as const,
+            title: 'Viewer: Switch to Mark Scheme (MS)',
+            description: 'Toggle right-hand vector canvas to the official Cambridge Mark Scheme',
+            badge: 'Mark Scheme',
+            keywords: ['ms', 'markscheme', 'mark scheme', 'answers', 'solution', 'criteria'],
+            run: () => {
+              onToggleMarkScheme(true);
+              onClose();
+            },
+          },
+          {
+            id: 'view-qp',
+            category: 'viewer' as const,
+            title: 'Viewer: Switch to Question Paper (QP)',
+            description: 'Toggle right-hand vector canvas to the official Question Paper booklet',
+            badge: 'Question Paper',
+            keywords: ['qp', 'question paper', 'booklet', 'questions'],
+            run: () => {
+              onToggleMarkScheme(false);
+              onClose();
+            },
+          },
+        ]
+      : []),
+    ...(onDownloadCurrent
+      ? [
+          {
+            id: 'download-qp',
+            category: 'viewer' as const,
+            title: 'Download: Question Paper PDF',
+            description: 'Instantly download the active official Question Paper PDF',
+            badge: 'PDF',
+            keywords: ['download qp', 'get qp', 'save qp'],
+            run: () => {
+              onDownloadCurrent('qp');
+              onClose();
+            },
+          },
+          {
+            id: 'download-ms',
+            category: 'viewer' as const,
+            title: 'Download: Mark Scheme PDF',
+            description: 'Instantly download the active official Mark Scheme PDF',
+            badge: 'PDF',
+            keywords: ['download ms', 'get ms', 'save ms'],
+            run: () => {
+              onDownloadCurrent('ms');
+              onClose();
+            },
+          },
+        ]
+      : []),
   ];
 
   // Filter actions based on user query

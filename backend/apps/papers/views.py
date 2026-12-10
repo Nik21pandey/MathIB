@@ -217,11 +217,23 @@ class PaperListView(APIView):
         if (request.query_params.get('free') or '').lower() == 'true':
             papers = papers.filter(is_free=True)
 
+        ALLOWED_ORDERINGS = {
+            '-created_at', 'created_at', 'title', '-title',
+            '-downloads_count', '-views_count', 'price', '-price',
+        }
         ordering = request.query_params.get('ordering', '-created_at')
+        if ordering not in ALLOWED_ORDERINGS:
+            ordering = '-created_at'
         papers = papers.order_by(ordering).distinct()
 
-        page = int(request.query_params.get('page', 1))
-        page_size = int(request.query_params.get('page_size', 20))
+        try:
+            page = max(1, int(request.query_params.get('page', 1)))
+        except (ValueError, TypeError):
+            page = 1
+        try:
+            page_size = min(100, max(1, int(request.query_params.get('page_size', 20))))
+        except (ValueError, TypeError):
+            page_size = 20
         start = (page - 1) * page_size
         end = start + page_size
 
@@ -444,6 +456,9 @@ class BundleFileView(APIView):
                 pdf_bytes = merge_pdf_fields_incremental(fields)
                 filename = f"{bundle.slug or 'bundle'}.pdf"
 
+            if not pdf_bytes:
+                raise Http404('PDF file unavailable')
+
             bundle.downloads_count += 1
             bundle.save(update_fields=['downloads_count'])
 
@@ -476,9 +491,13 @@ class AdminBulkIngestView(APIView):
         from apps.filters.models import FilterType, FilterOption
 
         user = _resolve_user(request)
-        # Verify admin / staff permission or secret admin key
-        admin_key = request.headers.get('X-Admin-Key') or request.query_params.get('admin_key')
-        is_admin = (user and user.is_staff) or (admin_key == getattr(settings, 'SECRET_KEY', 'mathib'))
+        # Verify admin / staff permission or explicitly configured admin ingest key
+        import hmac
+        admin_key = request.headers.get('X-Admin-Key') or request.query_params.get('admin_key') or ''
+        configured_key = getattr(settings, 'ADMIN_INGEST_KEY', '') or ''
+        is_admin = bool(user and user.is_staff) or (
+            bool(configured_key) and bool(admin_key) and hmac.compare_digest(str(admin_key), str(configured_key))
+        )
         if not is_admin:
             return Response({'success': False, 'message': 'Admin authentication required.'}, status=status.HTTP_403_FORBIDDEN)
 
@@ -535,8 +554,9 @@ class AdminBulkIngestView(APIView):
 
             # Handle direct PDF files
             for uf in uploaded_files:
-                if uf.name.lower().endswith('.pdf'):
-                    target_path = os.path.join(temp_dir, uf.name)
+                safe_name = os.path.basename(uf.name or '')
+                if safe_name.lower().endswith('.pdf'):
+                    target_path = os.path.join(temp_dir, safe_name)
                     with open(target_path, 'wb') as f:
                         for chunk in uf.chunks():
                             f.write(chunk)

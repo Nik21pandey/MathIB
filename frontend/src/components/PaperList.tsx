@@ -1,7 +1,7 @@
 import React from 'react';
-import { HeartIcon, ArrowDownTrayIcon, DocumentTextIcon, CheckBadgeIcon } from '@heroicons/react/24/outline';
+import { HeartIcon, ArrowDownTrayIcon } from '@heroicons/react/24/outline';
 import { HeartIcon as HeartSolidIcon } from '@heroicons/react/24/solid';
-import { FileText, CheckCircle2, Download } from 'lucide-react';
+import { FileText } from 'lucide-react';
 
 interface Paper {
   id: number;

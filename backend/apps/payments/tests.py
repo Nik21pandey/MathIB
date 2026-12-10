@@ -68,6 +68,7 @@ class PaymentConfirmationTestCase(TestCase):
         self.payment = Payment.objects.create(
             order=self.order,
             payment_method='razorpay',
+            payment_intent_id='order_test123456',
             amount=Decimal('4.99'),
             currency='USD',
             status='pending'
@@ -79,7 +80,9 @@ class PaymentConfirmationTestCase(TestCase):
         mock_verify.return_value = {
             'success': True,
             'transaction_id': 'pay_test123456',
-            'amount': '4.99'
+            'order_id': 'order_test123456',
+            'amount': '4.99',
+            'currency': 'USD',
         }
 
         url = reverse('payments:payment-confirm')
@@ -145,3 +148,125 @@ class PaymentConfirmationTestCase(TestCase):
 
         data = response.data['data']
         self.assertEqual(data['total_amount'], '5.89')
+
+    def test_confirm_payment_rejects_mismatched_order_and_method(self):
+        url = reverse('payments:payment-confirm')
+        res_method = self.client.post(url, {
+            'order_id': self.order.id,
+            'payment_method': 'stripe',
+            'stripe_payment_intent_id': 'pi_fake'
+        }, format='json')
+        self.assertEqual(res_method.status_code, status.HTTP_400_BAD_REQUEST)
+
+        res_order = self.client.post(url, {
+            'order_id': self.order.id,
+            'payment_method': 'razorpay',
+            'razorpay_payment_id': 'pay_123',
+            'razorpay_order_id': 'order_attacker_1usd',
+            'razorpay_signature': 'sig'
+        }, format='json')
+        self.assertEqual(res_order.status_code, status.HTTP_400_BAD_REQUEST)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, 'pending')
+
+    @patch('apps.payments.services.PaymentService.verify_razorpay_payment')
+    def test_confirm_payment_rejects_underpayment(self, mock_verify):
+        mock_verify.return_value = {
+            'success': True,
+            'transaction_id': 'pay_low',
+            'order_id': 'order_test123456',
+            'amount': '0.50',
+            'currency': 'USD',
+        }
+        url = reverse('payments:payment-confirm')
+        res = self.client.post(url, {
+            'order_id': self.order.id,
+            'payment_method': 'razorpay',
+            'razorpay_payment_id': 'pay_low',
+            'razorpay_order_id': 'order_test123456',
+            'razorpay_signature': 'valid_sig',
+        }, format='json')
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(UserPurchase.objects.filter(user=self.user, paper=self.paper).count(), 0)
+
+    def test_cart_digital_deduplication_and_already_purchased_guard(self):
+        # Adding an item already in cart keeps quantity at 1 (no double charging)
+        cart_url = reverse('payments:cart')
+        res_dup = self.client.post(cart_url, {'paper_id': self.paper.id, 'quantity': 2}, format='json')
+        self.assertEqual(res_dup.status_code, status.HTTP_200_OK)
+        self.cart_item.refresh_from_db()
+        self.assertEqual(self.cart_item.quantity, 1)
+
+        # Once purchased, adding same paper again is rejected
+        UserPurchase.objects.create(
+            user=self.user,
+            order=self.order,
+            paper=self.paper,
+            purchase_price=Decimal('4.99'),
+            is_active=True,
+        )
+        self.cart.clear()
+        res_owned = self.client.post(cart_url, {'paper_id': self.paper.id}, format='json')
+        self.assertEqual(res_owned.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_check_purchase_includes_bundle_papers_and_razorpay_webhook(self):
+        import hmac, hashlib, json
+        from django.test import override_settings
+        from apps.papers.models import Bundle
+
+        bundle = Bundle.objects.create(
+            name='IGCSE Mock Pack',
+            slug='igcse-mock-pack-test',
+            category=self.category,
+            is_paid=True,
+            price=Decimal('19.99'),
+            is_active=True,
+        )
+        bundle.papers.add(self.paper)
+        UserPurchase.objects.create(
+            user=self.user,
+            order=self.order,
+            bundle=bundle,
+            purchase_price=bundle.price,
+            is_active=True,
+        )
+
+        check_url = reverse('payments:check-purchase')
+        res_check = self.client.get(check_url, {'paper_id': self.paper.id})
+        self.assertEqual(res_check.status_code, status.HTTP_200_OK)
+        self.assertTrue(res_check.data['has_purchased'])
+
+        # Test Razorpay Webhook HMAC verification and fulfillment
+        UserPurchase.objects.all().delete()
+        webhook_url = reverse('payments:razorpay-webhook')
+        payload = json.dumps({
+            'event': 'payment.captured',
+            'payload': {
+                'payment': {
+                    'entity': {
+                        'id': 'pay_webhook_999',
+                        'order_id': 'order_test123456',
+                        'amount': 499,
+                        'currency': 'USD',
+                        'status': 'captured',
+                    }
+                }
+            }
+        }).encode('utf-8')
+
+        with override_settings(RAZORPAY_WEBHOOK_SECRET='whsec_test_secret'):
+            bad_res = self.client.post(
+                webhook_url, data=payload, content_type='application/json',
+                HTTP_X_RAZORPAY_SIGNATURE='wrong_sig',
+            )
+            self.assertEqual(bad_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+            valid_sig = hmac.new(b'whsec_test_secret', payload, hashlib.sha256).hexdigest()
+            ok_res = self.client.post(
+                webhook_url, data=payload, content_type='application/json',
+                HTTP_X_RAZORPAY_SIGNATURE=valid_sig,
+            )
+            self.assertEqual(ok_res.status_code, status.HTTP_200_OK)
+            self.order.refresh_from_db()
+            self.assertEqual(self.order.status, 'completed')
+            self.assertTrue(UserPurchase.objects.filter(user=self.user, paper=self.paper, is_active=True).exists())

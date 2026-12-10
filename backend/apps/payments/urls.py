@@ -8,6 +8,8 @@ from .views import (
     OrderListView,
     OrderDetailView,
     ConfirmPaymentView,
+    StripeWebhookView,
+    RazorpayWebhookView,
     UserPurchasesView,
     CheckPurchaseView,
 )
@@ -25,6 +27,8 @@ urlpatterns = [
     
     # Payment endpoints
     path('payment/confirm/', ConfirmPaymentView.as_view(), name='payment-confirm'),
+    path('webhooks/stripe/', StripeWebhookView.as_view(), name='stripe-webhook'),
+    path('webhooks/razorpay/', RazorpayWebhookView.as_view(), name='razorpay-webhook'),
     
     # Purchase endpoints
     path('purchases/', UserPurchasesView.as_view(), name='user-purchases'),

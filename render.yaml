@@ -19,3 +19,7 @@
         value: "False"
       - key: CORS_ALLOWED_ORIGINS
         value: "https://mathib.com,https://www.mathib.com,https://math-ib.vercel.app,http://localhost:5173"
+      - key: FRONTEND_URL
+        value: "https://math-ib.vercel.app"
+      - key: USD_TO_INR_RATE
+        value: "83.50"

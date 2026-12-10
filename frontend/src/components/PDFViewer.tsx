@@ -44,7 +44,8 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
   onDownload,
   onPrint,
   onShare,
-  onFullscreen
+  onFullscreen,
+  onClose
 }) => {
   const [activeTab, setActiveTab] = useState<'question' | 'markscheme'>('question');
   const [zoom, setZoom] = useState(100);
@@ -224,18 +225,30 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
                   {activeTab === 'markscheme' ? 'Official Mark Scheme' : 'Official Examination Paper'}
                 </span>
                 <span className="text-[11px] text-gray-400 font-mono hidden sm:inline">
-                  (Google Cloud Storage CDN • Vector Engine)
+                  {currentUrl?.includes('/api/v1/')
+                    ? '(Protected MathIB Stream • Vector Engine)'
+                    : '(Google Cloud Storage CDN • Vector Engine)'}
                 </span>
               </div>
               <div className="flex items-center space-x-2">
-                <a
-                  href={currentUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-[11px] text-blue-400 hover:text-blue-300 underline font-mono flex items-center gap-1"
-                >
-                  Direct GCS Link ↗
-                </a>
+                {currentUrl?.includes('/api/v1/') ? (
+                  <button
+                    type="button"
+                    onClick={() => onDownload?.(activeTab)}
+                    className="text-[11px] text-blue-400 hover:text-blue-300 underline font-mono flex items-center gap-1"
+                  >
+                    Download Licensed PDF ↗
+                  </button>
+                ) : (
+                  <a
+                    href={currentUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[11px] text-blue-400 hover:text-blue-300 underline font-mono flex items-center gap-1"
+                  >
+                    Direct GCS Link ↗
+                  </a>
+                )}
               </div>
             </div>
 
@@ -330,6 +343,15 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
               title="Fullscreen Mode"
             >
               <ArrowsPointingOutIcon className="h-4 w-4" />
+            </button>
+          )}
+          {onClose && (
+            <button
+              onClick={onClose}
+              className="ml-1 px-2 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-xs font-semibold text-gray-200 hover:text-white"
+              title="Close Viewer"
+            >
+              Close
             </button>
           )}
         </div>

@@ -21,10 +21,11 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **options):
-        self.stdout.write("Purging mock questions, synthetic papers, and mock records...")
+        purge_all = bool(options.get('all'))
+        self.stdout.write("Purging mock papers and synthetic records...")
 
-        # 1. Delete all questions from learn app (catalog questions are now empty)
-        questions_count = Question.objects.all().delete()[0]
+        # Never wipe live seeded Learn questions unless --all is explicitly passed
+        questions_count = Question.objects.all().delete()[0] if purge_all else 0
 
         mock_filter = (
             Q(description__icontains='Mock') |

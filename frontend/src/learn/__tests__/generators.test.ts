@@ -8,6 +8,15 @@ import {
 } from '../generators';
 
 describe('Algorithmic Drill Generators', () => {
+  it('hashString produces consistent non-negative seeds', () => {
+    const h1 = hashString('ibdp-aa-hl-calc');
+    const h2 = hashString('ibdp-aa-hl-calc');
+    const h3 = hashString('igcse-0580');
+    expect(h1).toBe(h2);
+    expect(h1).not.toBe(h3);
+    expect(h1).toBeGreaterThanOrEqual(0);
+  });
+
   it('mulberry32 PRNG produces deterministic sequences from same seed', () => {
     const rng1 = mulberry32(12345);
     const rng2 = mulberry32(12345);

@@ -26,11 +26,13 @@ export interface CartItem {
     year: number;
   };
   quantity: number;
-  price_at_addition: string;
+  price_at_addition?: string;
+  price?: string;
   subtotal: string;
+  total_price?: string;
   item_name: string;
   item_type: 'bundle' | 'paper';
-  added_at: string;
+  added_at?: string;
 }
 
 export interface Cart {
@@ -41,35 +43,6 @@ export interface Cart {
   total_amount: string;
   created_at: string;
   updated_at: string;
-}
-
-export interface CartItem {
-  id: number;
-  bundle: number | null;
-  paper: number | null;
-  bundle_details?: {
-    id: number;
-    name: string;
-    slug: string;
-    description: string;
-    cover_image: string | null;
-    is_paid: boolean;
-    price: string;
-    category_name: string;
-  };
-  paper_details?: {
-    id: number;
-    title: string;
-    slug: string;
-    category_name: string;
-    year: number;
-  };
-  item_name: string;
-  price: string;
-  quantity: number;
-  subtotal: string;
-  total_price: string;
-  item_type: 'bundle' | 'paper';
 }
 
 export interface OrderItem {

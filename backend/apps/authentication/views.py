@@ -8,6 +8,11 @@ from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.core.mail import send_mail
+from django.utils.encoding import force_bytes, force_str
+from django.utils.http import urlsafe_base64_encode, urlsafe_base64_decode
 from apps.users.serializers import UserSerializer
 from .serializers import (
     RegisterSerializer,
@@ -200,11 +205,25 @@ class PasswordResetRequestView(APIView):
             email = serializer.validated_data['email']
             user = UserService.get_user_by_email(email)
             
-            if user:
+            if user and user.is_active:
+                uid = urlsafe_base64_encode(force_bytes(user.pk))
                 token = AuthService.generate_password_reset_token(user)
-                # TODO: Send email with reset token
-                # In production, send this via email
-                pass
+                frontend_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:5173').rstrip('/')
+                reset_link = f"{frontend_url}/reset-password?uid={uid}&token={token}"
+                try:
+                    send_mail(
+                        subject="MathIB Password Reset Request",
+                        message=(
+                            f"Hi {user.first_name or user.username},\n\n"
+                            f"Use the link below to reset your MathIB password:\n{reset_link}\n\n"
+                            f"If you did not request this, you can safely ignore this email."
+                        ),
+                        from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@mathib.com'),
+                        recipient_list=[user.email],
+                        fail_silently=True,
+                    )
+                except Exception:
+                    pass
             
             # Always return success to prevent email enumeration
             return Response({
@@ -229,9 +248,23 @@ class PasswordResetConfirmView(APIView):
         serializer = PasswordResetConfirmSerializer(data=request.data)
         
         if serializer.is_valid():
-            # TODO: Implement token validation and password reset
-            # This is a placeholder implementation
-            
+            uid = serializer.validated_data['uid']
+            token = serializer.validated_data['token']
+            new_password = serializer.validated_data['new_password']
+
+            try:
+                user_id = force_str(urlsafe_base64_decode(uid))
+                user = get_user_model().objects.get(pk=user_id, is_active=True)
+            except Exception:
+                user = None
+
+            if not user or not AuthService.validate_password_reset_token(user, token):
+                return Response({
+                    'success': False,
+                    'message': 'Invalid or expired password reset token.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            AuthService.reset_password(user, new_password)
             return Response({
                 'success': True,
                 'message': 'Password reset successful'
