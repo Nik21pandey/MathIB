@@ -195,3 +195,104 @@ class ExamParserTestCase(TestCase):
         response = self.client.get(url, {'ordering': 'invalid_field;DROP TABLE', 'page': 'abc', 'page_size': '-5'})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertTrue(response.data['success'])
+
+
+class SanitizerAndSeederTestCase(TestCase):
+    def test_document_sanitizer_strips_watermarks_links_and_metadata(self):
+        """DocumentSanitizer v2 removes third-party watermarks/URIs/metadata while keeping math text."""
+        from apps.papers.sanitizer import DocumentSanitizer
+
+        doc = fitz.open()
+        for page_num in range(1, 5):
+            page = doc.new_page()
+            page.insert_text((50, 100), f"{page_num}  Find the derivative of y = x^{page_num + 1} at x = 3. [3 marks]")
+            page.insert_text((50, 20), "www.ilate.in  Imagine • Inspire • Improve")
+            page.insert_text((50, 780), "www.exam-mate.com   savemyexams.com")
+            page.insert_link({
+                "kind": fitz.LINK_URI,
+                "from": fitz.Rect(50, 765, 220, 795),
+                "uri": "https://www.savemyexams.com/igcse/maths",
+            })
+        doc.set_metadata({"creator": "ILATE Academy", "author": "Save My Exams"})
+        raw_bytes = doc.tobytes()
+        doc.close()
+
+        cleaned_bytes = DocumentSanitizer().sanitize(raw_bytes, clean_watermarks=True)
+        out_doc = fitz.open(stream=cleaned_bytes, filetype="pdf")
+        full_text = "\n".join(p.get_text("text") for p in out_doc)
+        uri_links = [
+            link for p in out_doc for link in p.get_links()
+            if "savemyexams" in (link.get("uri") or "").lower() or "ilate" in (link.get("uri") or "").lower()
+        ]
+        meta_str = str(out_doc.metadata or {}).lower()
+        out_doc.close()
+
+        self.assertIn("Find the derivative of y = x^2", full_text)
+        for banned in ("www.ilate.in", "www.exam-mate.com", "savemyexams.com", "Imagine"):
+            self.assertNotIn(banned.lower(), full_text.lower())
+        self.assertEqual(len(uri_links), 0)
+        self.assertNotIn("ilate", meta_str)
+        self.assertNotIn("save my exams", meta_str)
+
+    def test_seed_official_papers_command_handles_categories_and_filters(self):
+        """seed_official_papers seeds both past-year and topical categories and powers PaperListView filters."""
+        import json
+        import tempfile
+        from pathlib import Path
+        from django.core.management import call_command
+
+        catalog = [
+            {
+                "id": 9001,
+                "title": "0580/42 Paper 4 · Oct/Nov 2025",
+                "curriculum": "Cambridge IGCSE Mathematics (0580)",
+                "subject": "Mathematics",
+                "category": "past-year-papers",
+                "paperNumber": "Paper 4",
+                "year": 2025,
+                "season": "Oct/Nov",
+                "zone": "Variant 2",
+                "totalPages": 18,
+                "pdfUrl": "https://storage.googleapis.com/mathib-vault-us/papers/0580/2025/0580_42_qp.pdf",
+                "markschemeUrl": "https://storage.googleapis.com/mathib-vault-us/markschemes/0580/2025/0580_42_ms.pdf",
+                "thumbnailUrl": "https://storage.googleapis.com/mathib-vault-us/thumbnails/0580/2025/0580_42_thumb.png",
+            },
+            {
+                "id": 9002,
+                "title": "IBDP AA HL Vectors & Complex Numbers Topical Worksheet",
+                "curriculum": "IBDP Mathematics AA HL",
+                "subject": "Exponential Logarithmic Vectors & Complex Analysis Extended Topics Review",
+                "category": "topical-past-papers",
+                "paperNumber": "Topical Pack",
+                "year": 2025,
+                "season": "Topical",
+                "zone": "Standard",
+                "totalPages": 12,
+                "pdfUrl": "https://storage.googleapis.com/mathib-vault-us/papers/ibdp-aa-hl/2025/vectors_qp.pdf",
+                "markschemeUrl": None,
+                "thumbnailUrl": None,
+            },
+        ]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            json_path = Path(tmpdir) / "test_official_papers.json"
+            json_path.write_text(json.dumps(catalog), encoding="utf-8")
+            # Run twice to guarantee idempotency
+            call_command("seed_official_papers", file=str(json_path))
+            call_command("seed_official_papers", file=str(json_path))
+
+        self.assertEqual(Paper.objects.filter(category__slug="past-year-papers").count(), 1)
+        self.assertEqual(Paper.objects.filter(category__slug="topical-past-papers").count(), 1)
+
+        client = APIClient()
+        url = reverse("papers:paper-list")
+
+        topical_resp = client.get(url, {"category": "topical-past-papers"})
+        self.assertEqual(topical_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(topical_resp.data["count"], 1)
+        self.assertIn("Topical Worksheet", topical_resp.data["data"][0]["title"])
+
+        solved_resp = client.get(url, {"category": "solved-past-papers"})
+        self.assertEqual(solved_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(solved_resp.data["count"], 1)
+        self.assertEqual(solved_resp.data["data"][0]["title"], "0580/42 Paper 4 · Oct/Nov 2025")

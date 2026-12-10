@@ -57,15 +57,25 @@ const FilterBar: React.FC<FilterBarProps> = ({
   // Quick matrix presets for one-click access
   const quickPapers = [
     { label: 'All Papers', value: '' },
-    { label: 'Paper 2', value: 'paper-2' },
-    { label: 'Paper 4', value: 'paper-4' },
-    { label: 'Paper 6', value: 'paper-6' },
+    { label: 'P1', value: 'paper-1' },
+    { label: 'P2', value: 'paper-2' },
+    { label: 'P3', value: 'paper-3' },
+    { label: 'P4', value: 'paper-4' },
+    { label: 'P6', value: 'paper-6' },
+    { label: 'Topical', value: 'topical-pack' },
   ];
 
   const quickCurriculums = [
-    { label: 'All Curriculums', value: '' },
-    { label: '0580 Maths', value: 'cambridge-igcse-mathematics-0580' },
-    { label: '0607 Int\'l Maths', value: 'cambridge-igcse-international-mathematics-0607' },
+    { label: 'All', value: '' },
+    { label: '0580', value: 'cambridge-igcse-mathematics-0580' },
+    { label: '0607', value: 'cambridge-igcse-international-mathematics-0607' },
+    { label: '0606', value: 'cambridge-igcse-additional-mathematics-0606' },
+    { label: 'IB AA HL', value: 'ibdp-mathematics-aa-hl' },
+    { label: 'IB AA SL', value: 'ibdp-mathematics-aa-sl' },
+    { label: 'IB AI HL', value: 'ibdp-mathematics-ai-hl' },
+    { label: '9709', value: 'cambridge-as-a-level-mathematics-9709' },
+    { label: '4MA1', value: 'pearson-edexcel-igcse-mathematics-a-4ma1' },
+    { label: 'MYP', value: 'ib-middle-years-programme-myp' },
   ];
 
   const quickYears = [

@@ -15,6 +15,7 @@ interface Paper {
   title: string;
   curriculum: string;
   subject: string;
+  category?: string;
   paperNumber: string;
   year: number;
   season: string;
@@ -32,6 +33,7 @@ interface OfficialPaperItem {
   title: string;
   curriculum: string;
   subject?: string;
+  category?: string;
   paperNumber: string;
   year: number;
   season: string;
@@ -47,6 +49,7 @@ const OFFICIAL_PAPERS: Paper[] = (officialPapersData as OfficialPaperItem[]).map
   title: p.title,
   curriculum: p.curriculum,
   subject: p.subject || 'Mathematics',
+  category: p.category || 'past-year-papers',
   paperNumber: p.paperNumber,
   year: p.year,
   season: p.season,
@@ -117,9 +120,19 @@ const filterOfficialPapers = (all: Paper[], filters: FilterState, query: string)
           if (!curClean.includes('0607') && !titClean.includes('0607')) return false;
         } else if (vClean.includes('0580') || vClean === '38') {
           if (!curClean.includes('0580') && !titClean.includes('0580')) return false;
+        } else if (vClean.includes('0606') || vClean.includes('additional')) {
+          if (!curClean.includes('0606') && !titClean.includes('0606') && !curClean.includes('additional')) return false;
+        } else if (vClean.includes('9709') || vClean.includes('asalevel') || vClean.includes('alevel')) {
+          if (!curClean.includes('9709') && !curClean.includes('alevel') && !titClean.includes('9709')) return false;
+        } else if (vClean.includes('4ma1') || vClean.includes('edexcel')) {
+          if (!curClean.includes('4ma1') && !curClean.includes('edexcel') && !titClean.includes('4ma1')) return false;
+        } else if (vClean.includes('checkpoint')) {
+          if (!curClean.includes('checkpoint')) return false;
+        } else if (vClean === 'ibdiploma') {
+          if (!curClean.includes('ibdp')) return false;
         } else if (vClean.includes('cambridgeigcse') || vClean === 'cieigcse') {
           if (!curClean.includes('igcse')) return false;
-        } else if (vClean.includes('ib') || vClean.includes('aslevel') || vClean.includes('alevel')) {
+        } else if (vClean.includes('ib') || vClean.includes('myp')) {
           if (!curClean.includes(vClean) && !titClean.includes(vClean)) return false;
         } else {
           if (!curClean.includes(vClean) && !titClean.includes(vClean) && !cur.includes(v) && !tit.includes(v)) return false;
@@ -161,13 +174,89 @@ const filterOfficialPapers = (all: Paper[], filters: FilterState, query: string)
           if (!zClean.includes('extended') && !titClean.includes('extended') && !titClean.includes('4') && !titClean.includes('2')) return false;
         }
       } else if (key === 'subject') {
-        if (!vClean.includes('math') && vClean !== '9' && vClean !== '40') {
-          return false;
+        if (vClean !== 'mathematics' && vClean !== 'math' && vClean !== '9' && vClean !== '40') {
+          const subjClean = cleanStr(p.subject || '');
+          const titleClean = cleanStr(p.title || '');
+          if (!subjClean.includes(vClean) && !titleClean.includes(vClean)) return false;
         }
       }
     }
     return true;
   });
+};
+
+export const filterOfficialPapersWithCategory = (
+  papersList: Paper[],
+  currentFilters: FilterState,
+  query: string,
+  categorySlug?: string | null
+): Paper[] => {
+  let baseList = papersList;
+  if (categorySlug === 'solved-past-papers') {
+    baseList = papersList.filter((p) => Boolean(p.markschemeUrl));
+  } else if (categorySlug === 'topical-past-papers') {
+    baseList = papersList.filter((p) => p.category === 'topical-past-papers');
+  } else if (categorySlug === 'past-year-papers' || categorySlug === 'non-topical-past-papers') {
+    baseList = papersList.filter((p) => !p.category || p.category === 'past-year-papers');
+  }
+
+  const paperVal = (currentFilters['paper'] || '').trim();
+  const seasonVal = (currentFilters['season'] || '').trim();
+  const yearVal = (currentFilters['year'] || '').trim();
+
+  const preFiltered = baseList.filter((p) => {
+    const clean = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+    if (yearVal && String(p.year) !== yearVal) {
+      return false;
+    }
+
+    if (paperVal) {
+      const vClean = clean(paperVal);
+      const pClean = clean(p.paperNumber || '');
+      const tClean = clean(p.title || '');
+      if (vClean === 'topicalpack') {
+        if (!pClean.includes('topical') && !tClean.includes('worksheet') && !tClean.includes('notes')) {
+          return false;
+        }
+      } else if (vClean === 'paper1h' || vClean === 'paper2h') {
+        if (pClean !== vClean && !tClean.includes(vClean)) {
+          return false;
+        }
+      } else if (vClean.startsWith('paper')) {
+        const suffix = vClean.slice(5);
+        const titleRegex = new RegExp(`paper\\s*${suffix}\\b`, 'i');
+        if (pClean !== vClean && !pClean.startsWith(vClean) && !titleRegex.test(p.title)) {
+          return false;
+        }
+      } else if (!pClean.includes(vClean) && !tClean.includes(vClean)) {
+        return false;
+      }
+    }
+
+    if (seasonVal) {
+      const sClean = clean(p.season || '');
+      const vClean = clean(seasonVal);
+      const tClean = clean(p.title || '');
+      if (vClean === 'predicted2026') {
+        if (!sClean.includes('predicted') && !tClean.includes('predicted')) {
+          return false;
+        }
+      } else if (!sClean.includes(vClean) && !tClean.includes(vClean)) {
+        return false;
+      }
+    }
+
+    return true;
+  });
+
+  const delegatedFilters: FilterState = {
+    ...currentFilters,
+    paper: '',
+    season: '',
+    year: '',
+  };
+  return filterOfficialPapers(preFiltered, delegatedFilters, query);
 };
 
 interface FilterOption {
@@ -185,21 +274,38 @@ interface FilterConfig {
   allowMultiple?: boolean;
 }
 
+const DYNAMIC_YEAR_OPTIONS: FilterOption[] = Array.from(
+  new Set(OFFICIAL_PAPERS.map((p) => String(p.year)).filter(Boolean))
+)
+  .sort((a, b) => Number(b) - Number(a))
+  .map((yr) => ({ value: yr, label: yr }));
+
 const DEFAULT_FILTER_CONFIGS: FilterConfig[] = [
   {
     key: 'curriculum',
     label: 'Curriculum',
     placeholder: 'Select Curriculum',
     options: [
-      { value: '0607', label: 'Cambridge IGCSE International Mathematics (0607)' },
-      { value: '0580', label: 'Cambridge IGCSE Mathematics (0580)' },
+      { value: 'cambridge-igcse-mathematics-0580', label: 'Cambridge IGCSE Mathematics (0580)' },
+      { value: 'cambridge-igcse-international-mathematics-0607', label: 'Cambridge IGCSE International Mathematics (0607)' },
+      { value: 'cambridge-igcse-additional-mathematics-0606', label: 'Cambridge IGCSE Additional Mathematics (0606)' },
+      { value: 'ibdp-mathematics-aa-hl', label: 'IBDP Mathematics AA HL' },
+      { value: 'ibdp-mathematics-aa-sl', label: 'IBDP Mathematics AA SL' },
+      { value: 'ibdp-mathematics-ai-hl', label: 'IBDP Mathematics AI HL' },
+      { value: 'ibdp-mathematics-ai-sl', label: 'IBDP Mathematics AI SL' },
+      { value: 'ibdp-mathematics-hl-20062019', label: 'IBDP Mathematics HL (2006–2019)' },
+      { value: 'ibdp-mathematics-sl-20062019', label: 'IBDP Mathematics SL (2006–2019)' },
+      { value: 'cambridge-as-a-level-mathematics-9709', label: 'Cambridge AS & A-Level Mathematics (9709)' },
+      { value: 'pearson-edexcel-igcse-mathematics-a-4ma1', label: 'Pearson Edexcel IGCSE Mathematics A (4MA1)' },
+      { value: 'ib-middle-years-programme-myp', label: 'IB Middle Years Programme (MYP)' },
+      { value: 'cambridge-lower-secondary-checkpoint', label: 'Cambridge Lower Secondary Checkpoint' },
     ]
   },
   {
     key: 'year',
     label: 'Year',
     placeholder: 'Select Year',
-    options: [
+    options: DYNAMIC_YEAR_OPTIONS.length > 0 ? DYNAMIC_YEAR_OPTIONS : [
       { value: '2026', label: '2026' },
       { value: '2025', label: '2025' },
       { value: '2024', label: '2024' },
@@ -212,9 +318,14 @@ const DEFAULT_FILTER_CONFIGS: FilterConfig[] = [
     label: 'Paper',
     placeholder: 'Select Paper',
     options: [
-      { value: 'Paper 2', label: 'Paper 2' },
-      { value: 'Paper 4', label: 'Paper 4' },
-      { value: 'Paper 6', label: 'Paper 6' },
+      { value: 'paper-1', label: 'Paper 1' },
+      { value: 'paper-2', label: 'Paper 2' },
+      { value: 'paper-3', label: 'Paper 3' },
+      { value: 'paper-4', label: 'Paper 4' },
+      { value: 'paper-6', label: 'Paper 6' },
+      { value: 'paper-1h', label: 'Paper 1H (Higher)' },
+      { value: 'paper-2h', label: 'Paper 2H (Higher)' },
+      { value: 'topical-pack', label: 'Topical Worksheet / Notes' },
     ]
   },
   {
@@ -222,16 +333,23 @@ const DEFAULT_FILTER_CONFIGS: FilterConfig[] = [
     label: 'Season',
     placeholder: 'Select Season',
     options: [
-      { value: 'Feb/March', label: 'Feb/March' },
-      { value: 'May/June', label: 'May/June' },
-      { value: 'Oct/Nov', label: 'Oct/Nov' },
+      { value: 'febmarch', label: 'Feb/March' },
+      { value: 'mayjune', label: 'May/June' },
+      { value: 'octnov', label: 'Oct/Nov' },
+      { value: 'jan', label: 'January (Edexcel)' },
+      { value: 'topical', label: 'Topical Series' },
+      { value: 'predicted-2026', label: 'Predicted 2026' },
     ]
   }
 ];
 
 const PastPapers: React.FC = () => {
+  const initialCategoryParam =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('category') : null;
+
   const initialOfficialPapers = useMemo(() => {
-    return [...OFFICIAL_PAPERS].sort((a, b) => b.year - a.year || b.title.localeCompare(a.title));
+    const filtered = filterOfficialPapersWithCategory(OFFICIAL_PAPERS, {}, '', initialCategoryParam);
+    return [...filtered].sort((a, b) => b.year - a.year || b.title.localeCompare(a.title));
   }, []);
 
   const [papers, setPapers] = useState<Paper[]>(initialOfficialPapers);
@@ -272,6 +390,7 @@ const PastPapers: React.FC = () => {
       title: apiPaper.title,
       curriculum: getCurriculum(),
       subject: getSubject(),
+      category: apiPaper.category_slug,
       paperNumber: getPaperNumber(),
       year: getYear(),
       season: getSeason(),
@@ -288,11 +407,11 @@ const PastPapers: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
 
-  // Redirect handling for topical question bank, MCQ, and worksheet builder categories
+  // Redirect handling for interactive question bank, MCQ, and worksheet builder categories
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
     const categoryParam = urlParams.get('category');
-    if (categoryParam === 'topical-past-papers' || categoryParam === 'mathib-question-bank') {
+    if (categoryParam === 'mathib-question-bank') {
       navigate('/topical', { replace: true });
     } else if (categoryParam === 'mcq-past-papers') {
       navigate('/daily-5', { replace: true });
@@ -301,18 +420,35 @@ const PastPapers: React.FC = () => {
     }
   }, [location.search, navigate]);
 
-  // Load filter configurations from backend
+  // Load filter configurations from backend (fallback/merge with comprehensive catalog filters)
   useEffect(() => {
     const loadFilters = async () => {
       try {
         setLoadingFilters(true);
         const filterTypes = await getAllFilterTypes();
-        const configs = mapFiltersForFrontend(filterTypes);
-        setFilterConfigs(configs);
-        
+        const apiConfigs = mapFiltersForFrontend(filterTypes);
+        const mergedConfigs = apiConfigs.length > 0
+          ? apiConfigs.map((cfg) => {
+              const fallbackCfg = DEFAULT_FILTER_CONFIGS.find((d) => d.key === cfg.key);
+              if (!fallbackCfg || cfg.options.length >= fallbackCfg.options.length) {
+                return cfg;
+              }
+              const existingValues = new Set(cfg.options.map((o) => o.value));
+              return {
+                ...cfg,
+                options: [
+                  ...cfg.options,
+                  ...fallbackCfg.options.filter((o) => !existingValues.has(o.value)),
+                ],
+              };
+            })
+          : DEFAULT_FILTER_CONFIGS;
+        setFilterConfigs(mergedConfigs);
+
+        const urlParams = new URLSearchParams(window.location.search);
         const initialFilters: FilterState = {};
-        configs.forEach(config => {
-          initialFilters[config.key] = '';
+        mergedConfigs.forEach(config => {
+          initialFilters[config.key] = urlParams.get(config.key) || '';
         });
         setFilters(initialFilters);
       } catch (error) {
@@ -344,17 +480,30 @@ const PastPapers: React.FC = () => {
       
       const urlParams = new URLSearchParams(window.location.search);
       const rawCategory = urlParams.get('category');
-      const validBackendCategories = ['past-year-papers', 'specimen-papers'];
+      const validBackendCategories = [
+        'past-year-papers',
+        'topical-past-papers',
+        'solved-past-papers',
+        'non-topical-past-papers',
+        'specimen-papers',
+      ];
       const categorySlug = (rawCategory && validBackendCategories.includes(rawCategory))
         ? rawCategory
         : undefined;
-      
+
+      const offlineMatches = filterOfficialPapersWithCategory(
+        OFFICIAL_PAPERS,
+        filters,
+        searchQuery,
+        rawCategory
+      );
+
       const fetchPromise = getAllPapers({
         category: categorySlug,
         filter: filterSlugs.length > 0 ? filterSlugs : undefined,
         search: searchQuery || undefined,
         page: 1,
-        page_size: 150,
+        page_size: 2500,
       });
 
       const timeoutPromise = new Promise<any>((_, reject) =>
@@ -362,11 +511,11 @@ const PastPapers: React.FC = () => {
       );
 
       const response = await Promise.race([fetchPromise, timeoutPromise]);
-      
+
       let loadedPapers: Paper[] = [];
       if (response.success && response.data && response.data.length > 0) {
         const mappedPapers: Paper[] = response.data.map(mapApiPaperToFrontend);
-        
+
         const paperIds = mappedPapers.map((p: Paper) => p.id);
         try {
           const favoriteMap = await checkMultipleFavorites(paperIds);
@@ -380,9 +529,12 @@ const PastPapers: React.FC = () => {
         }
       }
 
-      // If backend returned no papers or is incomplete, use bulletproof official library
-      if (loadedPapers.length === 0) {
-        loadedPapers = filterOfficialPapers(OFFICIAL_PAPERS, filters, searchQuery);
+      // Use bundled GCS official library whenever backend returns no results OR is lagging behind catalog size
+      if (
+        loadedPapers.length === 0 ||
+        (offlineMatches.length > loadedPapers.length && !searchQuery)
+      ) {
+        loadedPapers = offlineMatches;
       }
 
       setPapers(loadedPapers);
@@ -395,7 +547,14 @@ const PastPapers: React.FC = () => {
       }
     } catch (error) {
       console.error('Error loading papers from API, using official GCS library:', error);
-      const loadedPapers = filterOfficialPapers(OFFICIAL_PAPERS, filters, searchQuery);
+      const urlParams = new URLSearchParams(window.location.search);
+      const rawCategory = urlParams.get('category');
+      const loadedPapers = filterOfficialPapersWithCategory(
+        OFFICIAL_PAPERS,
+        filters,
+        searchQuery,
+        rawCategory
+      );
       setPapers(loadedPapers);
       if (window.innerWidth >= 1024 && loadedPapers.length > 0) {
         setSelectedPaper(prev => prev && loadedPapers.some(p => p.id === prev.id) ? prev : loadedPapers[0]);
@@ -444,8 +603,10 @@ const PastPapers: React.FC = () => {
 
   const handleDownload = async (paper: Paper, type: 'question' | 'markscheme' = 'question'): Promise<void> => {
     try {
-      if (type === 'markscheme' && paper.markschemeUrl) {
-        window.open(paper.markschemeUrl, '_blank');
+      if (type === 'markscheme') {
+        if (paper.markschemeUrl) {
+          window.open(paper.markschemeUrl, '_blank');
+        }
         return;
       }
       if (paper.pdfUrl) {

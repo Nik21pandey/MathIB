@@ -192,7 +192,11 @@ class PaperListView(APIView):
         papers = Paper.objects.filter(is_active=True).select_related('category').prefetch_related('filters')
 
         category_slug = request.query_params.get('category')
-        if category_slug:
+        if category_slug == 'solved-past-papers':
+            papers = papers.filter(markscheme_file__isnull=False).exclude(markscheme_file='')
+        elif category_slug == 'non-topical-past-papers':
+            papers = papers.filter(category__slug='past-year-papers')
+        elif category_slug:
             papers = papers.filter(category__slug=category_slug)
 
         for filter_val in request.query_params.getlist('filter'):
@@ -231,7 +235,7 @@ class PaperListView(APIView):
         except (ValueError, TypeError):
             page = 1
         try:
-            page_size = min(100, max(1, int(request.query_params.get('page_size', 20))))
+            page_size = min(2500, max(1, int(request.query_params.get('page_size', 20))))
         except (ValueError, TypeError):
             page_size = 20
         start = (page - 1) * page_size

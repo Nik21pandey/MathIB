@@ -4,6 +4,13 @@ import { XMarkIcon } from '@heroicons/react/24/outline';
 import { Calculator, CalendarCheck, FileText, GraduationCap, ListChecks, Search, Shapes, Sparkles } from 'lucide-react';
 import { getAllCategories, type Category } from '../utils/categoriesApi';
 import DynamicIcon from './DynamicIcon';
+import officialPapersData from '../data/official_papers.json';
+
+type OfficialEntry = { category?: string; markschemeUrl?: string | null };
+const OFFICIAL_ENTRIES = officialPapersData as OfficialEntry[];
+const PAST_YEAR_COUNT = OFFICIAL_ENTRIES.filter((p) => !p.category || p.category === 'past-year-papers').length;
+const TOPICAL_PDF_COUNT = OFFICIAL_ENTRIES.filter((p) => p.category === 'topical-past-papers').length;
+const SOLVED_PAPER_COUNT = OFFICIAL_ENTRIES.filter((p) => Boolean(p.markschemeUrl)).length;
 
 interface SidebarProps {
   isOpen: boolean;
@@ -36,8 +43,8 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar }) => {
           let count = cat.paper_count;
 
           if (cat.name === 'Topical Past Papers' || cat.slug === 'topical-past-papers') {
-            href = '/topical';
-            count = 109; // Active catalog questions count
+            href = '/papers?category=topical-past-papers';
+            count = Math.max(cat.paper_count || 0, TOPICAL_PDF_COUNT);
           } else if (cat.name === 'MathIB Question Bank' || cat.slug === 'mathib-question-bank') {
             href = '/topical';
             count = 109;
@@ -48,13 +55,13 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar }) => {
             href = '/worksheet-builder';
           } else if (cat.name === 'Past Year Papers' || cat.slug === 'past-year-papers') {
             href = '/papers';
-            count = 87;
+            count = Math.max(cat.paper_count || 0, PAST_YEAR_COUNT);
           } else if (cat.name === 'Solved Past Papers' || cat.slug === 'solved-past-papers') {
-            href = '/papers';
-            count = 87;
+            href = '/papers?category=solved-past-papers';
+            count = Math.max(cat.paper_count || 0, SOLVED_PAPER_COUNT);
           } else if (cat.name === 'Non-Topical Past Papers' || cat.slug === 'non-topical-past-papers') {
-            href = '/papers';
-            count = 87;
+            href = '/papers?category=past-year-papers';
+            count = Math.max(cat.paper_count || 0, PAST_YEAR_COUNT);
           } else if (cat.name === 'ACT, SAT, AP' || cat.slug === 'act-sat-ap') {
             href = '/topical';
             count = 24;
@@ -105,9 +112,9 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar }) => {
   
   // Check if a category is currently selected
   const isCategoryActive = (category: SidebarCategory) => {
-    // Check dedicated topical & question bank routes
+    // Check dedicated topical question bank & interactive routes
     if ((location.pathname === '/topical' || location.pathname === '/topical-past-papers' || location.pathname === '/questions') &&
-        (category.name === 'Topical Past Papers' || category.name === 'MathIB Question Bank')) {
+        category.name === 'MathIB Question Bank') {
       return true;
     }
     if ((location.pathname === '/exam-builder' || location.pathname === '/worksheet-builder') && 
