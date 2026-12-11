@@ -268,11 +268,15 @@ class SanitizerAndSeederTestCase(TestCase):
                 "season": "Topical",
                 "zone": "Standard",
                 "totalPages": 12,
-                "pdfUrl": "https://storage.googleapis.com/mathib-vault-us/papers/ibdp-aa-hl/2025/vectors_qp.pdf",
-                "markschemeUrl": None,
-                "thumbnailUrl": None,
+                "pdfUrl": "https://storage.googleapis.com/mathib-vault-us/papers/ibdp-aa-hl/2025/ibdp-aa-hl-rightangled-nonrightangled-trigonometry-vectors-complex-analysis-extended-review-worksheet-c3f9a1_qp.pdf",
+                "markschemeUrl": "https://storage.googleapis.com/mathib-vault-us/markschemes/ibdp-aa-hl/2025/ibdp-aa-hl-rightangled-nonrightangled-trigonometry-vectors-complex-analysis-extended-review-worksheet-c3f9a1_ms.pdf",
+                "thumbnailUrl": "https://storage.googleapis.com/mathib-vault-us/thumbnails/ibdp-aa-hl/2025/ibdp-aa-hl-rightangled-nonrightangled-trigonometry-vectors-complex-analysis-extended-review-worksheet-c3f9a1_thumb.png",
             },
         ]
+
+        self.assertGreaterEqual(Paper._meta.get_field("pdf_file").max_length, 500)
+        self.assertGreaterEqual(Paper._meta.get_field("markscheme_file").max_length, 500)
+        self.assertGreaterEqual(Paper._meta.get_field("thumbnail").max_length, 500)
 
         with tempfile.TemporaryDirectory() as tmpdir:
             json_path = Path(tmpdir) / "test_official_papers.json"
@@ -294,5 +298,6 @@ class SanitizerAndSeederTestCase(TestCase):
 
         solved_resp = client.get(url, {"category": "solved-past-papers"})
         self.assertEqual(solved_resp.status_code, status.HTTP_200_OK)
-        self.assertEqual(solved_resp.data["count"], 1)
-        self.assertEqual(solved_resp.data["data"][0]["title"], "0580/42 Paper 4 · Oct/Nov 2025")
+        self.assertEqual(solved_resp.data["count"], 2)
+        titles = {row["title"] for row in solved_resp.data["data"]}
+        self.assertIn("0580/42 Paper 4 · Oct/Nov 2025", titles)

@@ -8,9 +8,14 @@ from pathlib import Path
 from datetime import timedelta
 from decimal import Decimal
 from decouple import config
+from dotenv import load_dotenv
 
 # Build paths
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
+REPO_DIR = BASE_DIR.parent
+for _env_path in (BASE_DIR / '.env', BASE_DIR / '.env.local', REPO_DIR / '.env', REPO_DIR / '.env.local'):
+    if _env_path.exists():
+        load_dotenv(_env_path, override=False)
 
 # Security
 SECRET_KEY = config('SECRET_KEY', default='your-secret-key-change-in-production')

@@ -88,9 +88,10 @@ class Paper(models.Model):
     )
     description = models.TextField(blank=True)
 
-    pdf_file = models.FileField(upload_to='papers/%Y/%m/', help_text="Upload PDF file")
+    pdf_file = models.FileField(upload_to='papers/%Y/%m/', max_length=500, help_text="Upload PDF file")
     thumbnail = models.ImageField(
         upload_to='thumbnails/%Y/%m/',
+        max_length=500,
         blank=True,
         null=True,
         help_text="Auto-generated from Page 1 if left blank"
@@ -118,6 +119,7 @@ class Paper(models.Model):
     )
     markscheme_file = models.FileField(
         upload_to='markschemes/%Y/%m/',
+        max_length=500,
         blank=True,
         null=True,
         help_text="Optional matching Markscheme PDF file"
@@ -208,12 +210,14 @@ class Bundle(models.Model):
     )
     bundle_pdf = models.FileField(
         upload_to='bundles/%Y/%m/',
+        max_length=500,
         null=True,
         blank=True,
         help_text="Optional combined PDF (if left blank, attached papers auto-merge on download)"
     )
     cover_image = models.ImageField(
         upload_to='bundle_covers/',
+        max_length=500,
         null=True,
         blank=True,
         help_text="Cover image for the bundle"
